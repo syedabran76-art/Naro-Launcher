@@ -11,6 +11,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.narostudios.launcher.NaroApp
 import com.narostudios.launcher.launcher.runtime.RuntimeStatus
+import com.narostudios.launcher.launcher.versions.InstallProgress
 import com.narostudios.launcher.launcher.versions.LoaderType
 import kotlinx.coroutines.CancellationException
 

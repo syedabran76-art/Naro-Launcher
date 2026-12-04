@@ -107,7 +107,7 @@ class GameActivity : ComponentActivity() {
     private fun showResult(code: Int, reason: String?, logFile: File?) {
         if (code == 0 && reason == null) { finishAndRemoveTask(); Process.killProcess(Process.myPid()); return }
         val tail = buildString {
-            synchronized(logTail) { logTail.takeLast(40).forEach { appendLine(it) } }
+            synchronized(logTail) { logTail.toList().takeLast(40) }.forEach { appendLine(it) }
             if (logFile != null && logFile.isFile) {
                 appendLine("--- ${logFile.name} (last lines) ---")
                 logFile.readLines().takeLast(60).forEach { appendLine(it) }

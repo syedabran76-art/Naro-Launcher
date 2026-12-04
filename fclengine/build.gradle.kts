@@ -24,6 +24,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    // Vendored upstream code is not ours to restyle; lint reports are still produced and uploaded.
+    lint { abortOnError = false; xmlReport = true; htmlReport = true }
 
     // Prebuilt runtime inputs are assembled from the pinned FoldCraftLauncher commit by
     // scripts/prepare-engine-assets.sh (git-ignored output, nothing binary is committed).

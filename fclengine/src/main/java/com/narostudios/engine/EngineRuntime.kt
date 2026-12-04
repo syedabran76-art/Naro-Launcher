@@ -28,7 +28,7 @@ class EngineRuntime(private val context: Context) {
     val libPatcherJar = File(runtimeDir, "game/MioLibPatcher.jar")
 
     /** Java majors bundled in the APK. Requirements above 21 are not satisfiable. */
-    val bundledJava: List<Int> get() = (assets.list("app_runtime/java") ?: emptyArray())
+    val bundledJava: List<Int> get() = (assets.list("app_runtime/java") ?: emptyArray<String>())
         .mapNotNull { it.removePrefix("jre").toIntOrNull() }.sorted()
 
     /** Never silently substitutes a *lower* version; a higher bundled one is allowed (Java is backward compatible). */
