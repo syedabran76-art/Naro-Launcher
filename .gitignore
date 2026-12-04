@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+*.jks
+*.keystore
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+engine/fcl/
+fclengine/build-inputs/

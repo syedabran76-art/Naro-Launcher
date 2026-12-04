@@ -1,0 +1,7 @@
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.**
+-keep,includedescriptorclasses class com.narostudios.launcher.**$$serializer { *; }
+-keepclassmembers class com.narostudios.launcher.** { *** Companion; }
+-keepclasseswithmembers class com.narostudios.launcher.** { kotlinx.serialization.KSerializer serializer(...); }
+-dontwarn org.tukaani.xz.**
+-dontwarn org.apache.commons.compress.**

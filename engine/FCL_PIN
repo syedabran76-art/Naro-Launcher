@@ -1,0 +1,4 @@
+# Exact upstream engine source (GPL-3.0). Update deliberately, never track a branch.
+repo=https://github.com/FCL-Team/FoldCraftLauncher.git
+commit=0f94228eb3167dfe179c9ac8dbb094666a548f72
+# commit date 2026-12-02 ("Update version_map.json"), inspected 2026-12-02

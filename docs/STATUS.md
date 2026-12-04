@@ -1,0 +1,28 @@
+# NARO Launcher: verified status
+
+This file separates what was **actually executed** from what is **written but unverified**. Nothing here is a claim that the APK builds.
+
+## Executed in the authoring environment
+| Check | Result |
+|---|---|
+| Kotlin 2.0.21 compile of the pure-logic sources (rules, library selection, merger, launch-plan builder, mod resolver, performance, offline identity, skin validation, core utils) | compiled with no errors |
+| 40 unit tests over that logic (including the engine argv builder, `EngineArgsTest`) (`RulesAndLibrariesTest`, `LaunchPlanBuilderTest`, `SmallLogicTest`, `ModResolverTest`, `VersionCompatTest`) | 40 passed, 0 failed |
+| Workflow YAML parse (`android.yml`, `release.yml`) | valid YAML |
+| Offline UUID derivation | matches the well-known vanilla value for `Notch`, recomputed independently with Python MD5 |
+| `suspend` method in a `fun interface` (used by the installer) | compiles and runs on Kotlin 2.0.21 |
+
+Caveat: those tests ran in a *harness*, with hand-written stubs for `org.junit` and the `@Serializable` annotations, because the sandbox cannot reach Maven Central / Google Maven. They exercise real project code, but not under Gradle and not against the real JUnit or kotlinx.serialization runtime.
+
+## Written but NOT executed anywhere
+- The Gradle build, AGP, KSP/Room annotation processing, and the Compose compiler. **No APK has been built.** The first `Android CI` run on GitHub is the first real build; expect to fix compile errors from its log.
+- `VersionParsingTest` and `FileDownloaderTest` (need the real serialization runtime and MockWebServer). They run in CI.
+- All Android-dependent code: Compose UI, ViewModels, Room DAOs, WorkManager worker, Keystore storage, bitmap handling, `GameActivity`.
+- All live network integrations: Mojang manifest, Fabric/Quilt meta, Modrinth, Microsoft/Xbox/Minecraft Services.
+- Instrumented/UI tests: none written (no emulator available). Lint was not run.
+
+## Hard blockers (cannot be completed without external input)
+1. **Native engine**: integrated as `:fclengine` but never compiled or run (no NDK/device here). Launch is blocked with an explicit message if the native libraries are not in the APK. See `ENGINE.md`.
+2. **Java runtimes**: Java 8/17/21 arm64 now come from the engine bundle (packaged by `prepare-engine-assets.sh`, unpacked at first launch). Unverified on device. Java 8 and 17 are pinned with SHA-256 (downloaded and hashed). Minecraft 1.20.5+ needs 21.
+3. **Microsoft sign-in**: needs your Entra app registration; see `MICROSOFT_AUTH.md`.
+4. **Forge/NeoForge**: need their installers executed on an on-device JRE; not implemented, shown as unavailable.
+5. **Physical-device testing**: everything runtime-related; see `DEVICE_TEST_PLAN.md`.
