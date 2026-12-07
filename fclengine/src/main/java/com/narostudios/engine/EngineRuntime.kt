@@ -32,7 +32,7 @@ class EngineRuntime(private val context: Context) {
         .mapNotNull { it.removePrefix("jre").toIntOrNull() }.sorted()
 
     /** Never silently substitutes a *lower* version; a higher bundled one is allowed (Java is backward compatible). */
-    fun resolveJava(required: Int): Int? = bundledJava.firstOrNull { it >= required }
+    fun resolveJava(required: Int): Int? = JavaSelect.resolve(bundledJava, required)
 
     fun javaHome(major: Int) = File(runtimeDir, "java/jre$major")
 

@@ -82,6 +82,24 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         } catch (e: Exception) { notice.value = BannerTone.Error to e.userMessage() }
     }
 
+    fun backup(inst: InstanceEntity, roots: List<String>, uri: android.net.Uri) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            val n = c.app.contentResolver.openOutputStream(uri)?.use { com.narostudios.launcher.launcher.BackupManager.backup(c.paths.instanceDir(inst.id), roots, it) } ?: error("Could not open the destination")
+            com.narostudios.launcher.diag.NaroLog.i("Backup", "Backed up ${inst.name}: $roots ($n files)")
+            notice.value = BannerTone.Info to "Backed up $n files from ${inst.name}."
+        } catch (e: Exception) { com.narostudios.launcher.diag.NaroLog.e("Backup", "Backup failed", e); notice.value = BannerTone.Error to "Backup failed: ${e.message}" }
+    }
+
+    fun restore(inst: InstanceEntity, roots: List<String>, uri: android.net.Uri) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            val r = c.app.contentResolver.openInputStream(uri)?.use { com.narostudios.launcher.launcher.BackupManager.restore(c.paths.instanceDir(inst.id), roots, it) } ?: error("Could not open the backup")
+            com.narostudios.launcher.diag.NaroLog.i("Backup", "Restored into ${inst.name}: ${r.files} files, ${r.skippedExisting} skipped (already exist), ${r.rejected} rejected")
+            notice.value = BannerTone.Info to "Restored ${r.files} files. ${r.skippedExisting} already existed and were left untouched${if (r.rejected > 0) "; ${r.rejected} entries were rejected as unsafe or out of scope" else ""}."
+        } catch (e: Exception) { com.narostudios.launcher.diag.NaroLog.e("Backup", "Restore failed", e); notice.value = BannerTone.Error to "Restore failed: ${e.message}" }
+    }
+
+    fun gameDirPath(inst: InstanceEntity): String = c.paths.instanceDir(inst.id).absolutePath
+
     fun installRuntime(major: Int) = viewModelScope.launch {
         runtimeBusy.value = major
         try { c.runtimeManager.ensureInstalled(major); notice.value = BannerTone.Info to "Java $major runtime unpacked." }
@@ -93,7 +111,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun SettingsScreen(container: AppContainer) {
+fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenDiagnostics: () -> Unit = {}) {
     val vm = naroViewModel(container) { SettingsViewModel(it) }
     val settings by vm.settings.collectAsState()
     val inst by vm.instance.collectAsState()
@@ -104,6 +122,19 @@ fun SettingsScreen(container: AppContainer) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Tuning", "Settings") }
         notice?.let { (tone, msg) -> item { Banner(if (tone == BannerTone.Error) "Something went wrong" else "Done", msg, tone) { NaroButton("OK", vm::dismiss, kind = ButtonKind.Quiet) } } }
+
+        item { SectionLabel("Diagnostics") }
+        item {
+            Panel(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Find out why a launch failed. Logs record every launch stage; diagnostics check this device and your installation.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NaroButton("Logs", onOpenLogs)
+                        NaroButton("Device diagnostics", onOpenDiagnostics, kind = ButtonKind.Quiet)
+                    }
+                }
+            }
+        }
 
         item { SectionLabel("Performance center") }
         item {
@@ -136,6 +167,11 @@ fun SettingsScreen(container: AppContainer) {
             }
         }
         item { Text("Find these in the Mods tab. Compatibility is checked against your instance's version and loader.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium) }
+
+        item { SectionLabel("Game management") }
+        val gi = inst
+        if (gi == null) item { Text("Install a version to manage its worlds and settings.", color = Naro.PaperDim) }
+        else item { GameManagement(gi, vm) }
 
         item { SectionLabel("Downloads") }
         item {
@@ -206,6 +242,34 @@ private fun InstanceTuning(inst: InstanceEntity, maxRam: Int, onRam: (Int) -> Un
                     NaroButton("Apply", { onPreset(p) }, kind = ButtonKind.Quiet)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GameManagement(inst: InstanceEntity, vm: SettingsViewModel) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val worldsOut = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { u -> if (u != null) vm.backup(inst, listOf(com.narostudios.launcher.launcher.BackupManager.WORLDS), u) }
+    val worldsIn = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { u -> if (u != null) vm.restore(inst, listOf(com.narostudios.launcher.launcher.BackupManager.WORLDS), u) }
+    val cfgOut = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { u -> if (u != null) vm.backup(inst, com.narostudios.launcher.launcher.BackupManager.SETTINGS, u) }
+    val cfgIn = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { u -> if (u != null) vm.restore(inst, com.narostudios.launcher.launcher.BackupManager.SETTINGS, u) }
+    Panel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(inst.name, style = MaterialTheme.typography.titleMedium, color = Naro.Paper)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Mono(vm.gameDirPath(inst), Naro.PaperDim, Modifier.weight(1f))
+                NaroButton("Copy path", { clipboard.setText(androidx.compose.ui.text.AnnotatedString(vm.gameDirPath(inst))) }, kind = ButtonKind.Quiet)
+            }
+            Text("Android does not let apps open another app's data folder in a file manager on recent versions, so the path is provided instead. Backups below go to a location you choose.", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NaroButton("Back up worlds", { worldsOut.launch("naro-worlds-${inst.name.replace(' ', '_')}.zip") }, kind = ButtonKind.Quiet)
+                NaroButton("Restore worlds", { worldsIn.launch(arrayOf("application/zip", "application/octet-stream")) }, kind = ButtonKind.Quiet)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NaroButton("Back up settings", { cfgOut.launch("naro-config-${inst.name.replace(' ', '_')}.zip") }, kind = ButtonKind.Quiet)
+                NaroButton("Restore settings", { cfgIn.launch(arrayOf("application/zip", "application/octet-stream")) }, kind = ButtonKind.Quiet)
+            }
+            Text("Settings backups include options.txt, config, resource packs and shader packs. Restores never overwrite existing files.", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
         }
     }
 }

@@ -59,6 +59,9 @@ jobs:
           name: reports
           path: |
             app/build/reports/tests/
+            fclengine/build/reports/tests/
+            fclengine/build/reports/lint-results-debug.html
+            fclengine/build/test-results/
             app/build/reports/lint-results-debug.html
             app/build/test-results/
           if-no-files-found: ignore

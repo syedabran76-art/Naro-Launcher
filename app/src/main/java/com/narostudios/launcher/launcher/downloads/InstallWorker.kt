@@ -45,6 +45,8 @@ class InstallWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 else -> ""
             }
             c.instances.ensureFor(installed, com.narostudios.launcher.launcher.performance.PerformanceProfiles.recommendedRamMb(c.device))
+            try { c.installValidator.validate(installed.id, deep = false) } catch (e: Exception) { com.narostudios.launcher.diag.NaroLog.w("Install", "Post-install validation could not run: ${e.message}") }
+            com.narostudios.launcher.diag.NaroLog.i("Install", "Installed ${installed.id}")
             c.downloadTracker.done(id, label + note, 1)
             Result.success()
         } catch (e: CancellationException) {

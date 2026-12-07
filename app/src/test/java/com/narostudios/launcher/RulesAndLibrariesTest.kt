@@ -44,6 +44,11 @@ class RulesAndLibrariesTest {
         assertEquals(2, LibrarySelector.select(v, env, backendProvidesLwjgl = false).size)
     }
 
+    @Test fun text2speechJarIsKeptBecauseMinecraftNeedsItAtStartup() {
+        val v = VersionJson("1", libraries = listOf(lib("com.mojang:text2speech:1.18.11"), lib("org.lwjgl:lwjgl-glfw:3.3.3")))
+        assertEquals(listOf("com.mojang:text2speech:1.18.11"), LibrarySelector.select(v, env).map { it.name })
+    }
+
     @Test fun nativesOnlyLibrariesAreSkipped() {
         val nativesOnly = Library("org.foo:natives:1", downloads = LibraryDownloads(artifact = null, classifiers = mapOf("natives-linux" to LibraryArtifact(url = "u"))))
         assertTrue(LibrarySelector.select(VersionJson("1", libraries = listOf(nativesOnly)), env).isEmpty())

@@ -36,8 +36,12 @@ object Rules {
 data class ResolvedLibrary(val name: String, val path: String, val url: String, val sha1: String?, val size: Long)
 
 object LibrarySelector {
-    /** Libraries whose native code is supplied by the Pojav-derived backend instead of Mojang desktop natives. */
-    private val backendProvided = listOf("org.lwjgl", "net.java.jinput", "ca.weblite:java-objc-bridge", "com.mojang:text2speech")
+    /**
+     * Libraries replaced by the engine's own builds. Only LWJGL (patched jars + arm64 natives bundled with the engine)
+     * and the obsolete jinput belong here. `com.mojang:text2speech` must NOT be excluded: its main artifact is pure Java
+     * that Minecraft's narrator class loads at startup; excluding it causes NoClassDefFoundError during client init.
+     */
+    private val backendProvided = listOf("org.lwjgl", "net.java.jinput")
 
     fun select(version: VersionJson, env: RuleEnvironment, backendProvidesLwjgl: Boolean = true): List<ResolvedLibrary> {
         val out = LinkedHashMap<String, ResolvedLibrary>()

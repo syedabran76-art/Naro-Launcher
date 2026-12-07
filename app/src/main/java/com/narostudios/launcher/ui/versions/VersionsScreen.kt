@@ -42,6 +42,9 @@ import com.narostudios.launcher.ui.components.Panel
 import com.narostudios.launcher.ui.components.ProgressStrip
 import com.narostudios.launcher.ui.components.ScreenHeader
 import com.narostudios.launcher.ui.components.SectionLabel
+import com.narostudios.launcher.ui.components.formatBytes
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import com.narostudios.launcher.ui.components.Tag
 import com.narostudios.launcher.ui.home.DownloadRow
 import com.narostudios.launcher.ui.naroViewModel
@@ -50,6 +53,8 @@ import com.narostudios.launcher.ui.userMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -75,11 +80,58 @@ class VersionsViewModel(private val c: AppContainer) : ViewModel() {
     val query = MutableStateFlow("")
     val loaderUi = MutableStateFlow<LoaderUi>(LoaderUi.Hidden)
     val message = MutableStateFlow<String?>(null)
+    val validation = MutableStateFlow<Map<String, com.narostudios.launcher.diag.ValidationResult>>(emptyMap())
+    val usage = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val busy = MutableStateFlow<Set<String>>(emptySet())
+    val confirmRemove = MutableStateFlow<InstalledVersionEntity?>(null)
 
     val installed = c.db.versions().observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val downloads = c.db.downloads().observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    init { refresh() }
+    init {
+        refresh()
+        viewModelScope.launch {
+            installed.collect { list ->
+                validation.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { list.mapNotNull { v -> c.installValidator.last(v.id)?.let { v.id to it } }.toMap() }
+                usage.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { list.associate { v -> v.id to diskUsage(v) } }
+            }
+        }
+        // Re-read persisted validation results whenever an install/repair finishes (state change only, not progress ticks).
+        viewModelScope.launch {
+            downloads.map { l -> l.map { it.id to it.state } }.distinctUntilChanged().collect {
+                validation.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { installed.value.mapNotNull { v -> c.installValidator.last(v.id)?.let { v.id to it } }.toMap() }
+            }
+        }
+    }
+
+    /** Bytes used by the version's own files plus the data of instances that use it (libraries/assets are shared and not counted). */
+    private suspend fun diskUsage(v: InstalledVersionEntity): Long {
+        fun size(f: java.io.File) = f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        val own = size(c.paths.versionDir(v.id))
+        val inst = c.db.instances().observeAll().first().filter { it.versionId == v.id }.sumOf { size(c.paths.instanceDir(it.id)) }
+        return own + inst
+    }
+
+    fun verify(v: InstalledVersionEntity) {
+        busy.value += v.id
+        viewModelScope.launch {
+            com.narostudios.launcher.diag.NaroLog.i("Versions", "Verifying ${v.id} (checksums)")
+            val r = c.installValidator.validate(v.id, deep = true)
+            com.narostudios.launcher.diag.NaroLog.log(if (r.problems.isEmpty()) com.narostudios.launcher.diag.Severity.INFO else com.narostudios.launcher.diag.Severity.ERROR,
+                "Versions", "Verification of ${v.id}: ${r.state} (${r.checkedFiles} files, ${r.problems.size} problems)${r.problems.take(5).joinToString("") { "\n  - $it" }}")
+            validation.value = validation.value + (v.id to r)
+            busy.value -= v.id
+        }
+    }
+
+    /** Re-runs the installer, which skips files whose checksums already match and re-downloads the rest. */
+    fun repair(v: InstalledVersionEntity) {
+        viewModelScope.launch {
+            com.narostudios.launcher.diag.NaroLog.i("Versions", "Repair requested for ${v.id}")
+            if (v.loader == "vanilla") InstallQueue.vanilla(c, v.id)
+            else v.loaderVersion?.let { InstallQueue.loader(c, LoaderType.valueOf(v.loader.uppercase()), v.baseVersion, it) }
+        }
+    }
 
     fun refresh() {
         manifest.value = ManifestUi.Loading
@@ -104,6 +156,7 @@ class VersionsViewModel(private val c: AppContainer) : ViewModel() {
     fun installLoader(base: String, type: LoaderType, v: String) { viewModelScope.launch { InstallQueue.loader(c, type, base, v) }; closeLoaders() }
 
     fun delete(v: InstalledVersionEntity) {
+        confirmRemove.value = null
         viewModelScope.launch {
             val usedBy = c.db.instances().observeAll().first().filter { it.versionId == v.id }
             if (usedBy.isNotEmpty()) { message.value = "${v.id} is used by instance “${usedBy.first().name}”. Remove that instance first."; return@launch }
@@ -124,6 +177,10 @@ fun VersionsScreen(container: AppContainer) {
     val downloads by vm.downloads.collectAsState()
     val loaderUi by vm.loaderUi.collectAsState()
     val message by vm.message.collectAsState()
+    val validation by vm.validation.collectAsState()
+    val usage by vm.usage.collectAsState()
+    val busy by vm.busy.collectAsState()
+    val confirmRemove by vm.confirmRemove.collectAsState()
     val dlById = downloads.associateBy { it.id }
     val installedIds = installed.map { it.id }.toSet()
 
@@ -139,12 +196,26 @@ fun VersionsScreen(container: AppContainer) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Mono(v.id, modifier = Modifier.weight(1f)); Tag(compat(container, v).label, Naro.Amber); Tag(v.loader, if (v.loader == "vanilla") Naro.PaperDim else Naro.Lichen); Tag("java ${v.javaMajor}")
                         }
+                        val vr = validation[v.id]
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            when (vr?.state) {
+                                null, com.narostudios.launcher.diag.InstallState.UNVERIFIED -> Tag("Unverified", Naro.PaperDim)
+                                com.narostudios.launcher.diag.InstallState.VERIFIED -> Tag(if (vr.deep) "Verified · checksums" else "Verified · sizes", Naro.Lichen)
+                                com.narostudios.launcher.diag.InstallState.INCOMPLETE -> Tag("Incomplete · ${vr.problems.size}", Naro.Rust)
+                            }
+                            usage[v.id]?.let { Mono("${formatBytes(it)} used", Naro.PaperDim) }
+                        }
+                        if (vr != null && vr.problems.isNotEmpty()) Text(vr.problems.take(3).joinToString("\n") + if (vr.problems.size > 3) "\n… ${vr.problems.size - 3} more (see Logs)" else "", color = Naro.Rust, style = MaterialTheme.typography.labelSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NaroButton(if (v.id in busy) "Verifying…" else "Verify", { vm.verify(v) }, kind = ButtonKind.Quiet, enabled = v.id !in busy)
+                            NaroButton("Repair", { vm.repair(v) }, kind = ButtonKind.Quiet)
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (v.loader == "vanilla") {
                                 NaroButton("Fabric", { vm.openLoaders(v.baseVersion, LoaderType.FABRIC) }, kind = ButtonKind.Quiet)
                                 NaroButton("Quilt", { vm.openLoaders(v.baseVersion, LoaderType.QUILT) }, kind = ButtonKind.Quiet)
                             }
-                            NaroButton("Remove", { vm.delete(v) }, kind = ButtonKind.Danger)
+                            NaroButton("Remove", { vm.confirmRemove.value = v }, kind = ButtonKind.Danger)
                         }
                     }
                 }
@@ -198,6 +269,15 @@ fun VersionsScreen(container: AppContainer) {
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+    confirmRemove?.let { v ->
+        AlertDialog(
+            onDismissRequest = { vm.confirmRemove.value = null },
+            title = { Text("Remove ${v.id}?") },
+            text = { Text("This deletes the version files. Worlds and data inside instances are kept, but you cannot launch this version until it is installed again.") },
+            confirmButton = { TextButton({ vm.delete(v) }) { Text("Remove", color = Naro.Rust) } },
+            dismissButton = { TextButton({ vm.confirmRemove.value = null }) { Text("Cancel") } },
+        )
     }
 }
 

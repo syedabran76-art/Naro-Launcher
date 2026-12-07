@@ -13,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
+import kotlinx.coroutines.launch
 
 class FileDownloaderTest {
     private fun tmp() = File(System.getProperty("java.io.tmpdir"), "naro-dl-" + System.nanoTime()).apply { mkdirs() }
@@ -56,6 +57,19 @@ class FileDownloaderTest {
             val dest = File(tmp(), "r.bin")
             runSuspend { FileDownloader(buildHttpClient(), attempts = 2).download(server.url("/f").toString(), dest) }
             assertTrue(dest.isFile); assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test fun cancellationStopsDownloadAndLeavesNoFiles() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("x".repeat(200_000)).throttleBody(2_000, 100, java.util.concurrent.TimeUnit.MILLISECONDS))
+            val dest = File(tmp(), "c.bin"); var cancelled = false
+            kotlinx.coroutines.runBlocking {
+                val job = launch(kotlinx.coroutines.Dispatchers.IO) { FileDownloader(buildHttpClient(), attempts = 3).download(server.url("/f").toString(), dest) }
+                kotlinx.coroutines.delay(600)
+                job.cancel(); job.join(); cancelled = job.isCancelled
+            }
+            assertTrue(cancelled); assertFalse(dest.exists())
         }
     }
 }

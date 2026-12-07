@@ -18,6 +18,9 @@ An original Android launcher for Minecraft: Java Edition. Kotlin, Jetpack Compos
 | Runtimes | Java 8/17/21 arm64 bundled from the pinned engine checkout, unpacked on first launch. |
 | Engine | Vendored FoldCraftLauncher native + Java bridge (`:fclengine`), launch plan -> JVM argv (tested), preflight checks, `:game` process activity with touch/keyboard/mouse input. Unbuilt, unrun. |
 
+## Diagnostics
+Tune > Logs and Tune > Device diagnostics; every launch records real stages and a crash report. See `docs/LOGGING.md`, `docs/CRASH_REPORTS.md`, `docs/TROUBLESHOOTING.md`, `docs/RUNTIME.md`, `docs/KNOWN_LIMITATIONS.md`.
+
 ## Build
 Requires JDK 17 and the Android SDK (platform 35).
 ```

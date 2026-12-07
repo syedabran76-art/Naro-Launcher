@@ -23,6 +23,10 @@ import com.narostudios.launcher.launcher.performance.DeviceProbe
 import com.narostudios.launcher.launcher.runtime.JavaRuntimeManager
 import com.narostudios.launcher.launcher.versions.VersionInstaller
 import com.narostudios.launcher.launcher.versions.VersionRepository
+import com.narostudios.launcher.diag.CrashReporter
+import com.narostudios.launcher.diag.NaroLog
+import com.narostudios.launcher.diag.SessionStatus
+import com.narostudios.launcher.diag.SessionStore
 import com.narostudios.launcher.network.buildHttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,14 +40,89 @@ class NaroApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        val main = isMainProcess()
+        val tag = if (main) "main" else "game"
         container = AppContainer(this)
+        NaroLog.init(container.logsDir, tag)
+        NaroLog.mirror = { e -> android.util.Log.println(when (e.severity) {
+            com.narostudios.launcher.diag.Severity.DEBUG -> android.util.Log.DEBUG; com.narostudios.launcher.diag.Severity.INFO -> android.util.Log.INFO
+            com.narostudios.launcher.diag.Severity.WARNING -> android.util.Log.WARN; else -> android.util.Log.ERROR }, "Naro/${e.component}", e.message) }
+        val pkg = packageManager.getPackageInfo(packageName, 0)
+        NaroLog.i("App", "Process started: $tag (pid ${android.os.Process.myPid()}), NARO ${pkg.versionName}, Android ${Build.VERSION.RELEASE} SDK ${Build.VERSION.SDK_INT}, ${Build.MANUFACTURER} ${Build.MODEL}, ABIs ${Build.SUPPORTED_ABIS.joinToString()}")
+        installCrashHandler(tag)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private fun l(a: android.app.Activity, ev: String) = NaroLog.d("Lifecycle", "${a.javaClass.simpleName} $ev")
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) = l(a, "created${if (b != null) " (restored)" else ""}")
+            override fun onActivityStarted(a: android.app.Activity) = l(a, "started")
+            override fun onActivityResumed(a: android.app.Activity) = l(a, "resumed")
+            override fun onActivityPaused(a: android.app.Activity) = l(a, "paused")
+            override fun onActivityStopped(a: android.app.Activity) = l(a, "stopped")
+            override fun onActivitySaveInstanceState(a: android.app.Activity, o: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) = l(a, if (a.isFinishing) "destroyed (finishing)" else "destroyed (recreation or system)")
+        })
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL_DOWNLOADS, getString(R.string.channel_downloads), NotificationManager.IMPORTANCE_LOW))
         }
-        // Rows left RUNNING by a killed process cannot be running any more.
-        // Only the launcher process owns download state; the isolated :game process must not touch it.
-        if (isMainProcess()) container.appScope.launch { container.db.downloads().failStale() }
+        if (main) {
+            // Only the launcher process owns download state and session recovery; the isolated :game process must not touch them.
+            container.appScope.launch {
+                container.db.downloads().failStale()
+                logPreviousExit()
+                val n = container.crashReporter.recoverDeadSessions()
+                if (n > 0) NaroLog.w("Crash", "Recovered $n launch session(s) whose game process ended without a result")
+            }
+            startMainThreadWatchdog()
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) NaroLog.w("Memory", "onTrimMemory level=$level (system is low on memory)")
+    }
+
+    override fun onLowMemory() { super.onLowMemory(); NaroLog.w("Memory", "onLowMemory") }
+
+    private fun installCrashHandler(tag: String) {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                NaroLog.f("Crash", "Unhandled exception in thread '${t.name}' (process $tag)", e)
+                val sid = GameSessionHolder.sessionId
+                if (tag == "game" && sid != null) container.crashReporter.finalize(sid, SessionStatus.CRASHED, null, "Unhandled exception in the game process: ${e.javaClass.simpleName}: ${e.message}", e, null)
+                NaroLog.flush()
+            } catch (_: Throwable) {}
+            previous?.uncaughtException(t, e)
+        }
+    }
+
+    private fun logPreviousExit() {
+        if (Build.VERSION.SDK_INT < 30) return
+        try {
+            val am = getSystemService(android.app.ActivityManager::class.java)
+            val last = am.getHistoricalProcessExitReasons(packageName, 0, 3).firstOrNull { it.processName == packageName }
+            if (last != null) NaroLog.i("App", "Previous launcher process ended: reason=${last.reason} status=${last.status} description=${last.description ?: "-"}" +
+                if (last.reason == android.app.ApplicationExitInfo.REASON_ANR) "  (ANR)" else "")
+        } catch (_: Throwable) {}
+    }
+
+    /** Detects a blocked UI thread: posts a ping every 2 s and logs (once per episode) with the main thread's stack when unanswered for 5 s. */
+    private fun startMainThreadWatchdog() {
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val pong = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+        Thread({
+            var reported = false
+            while (true) {
+                handler.post { pong.set(System.currentTimeMillis()) }
+                try { Thread.sleep(2000) } catch (_: InterruptedException) { return@Thread }
+                val stalled = System.currentTimeMillis() - pong.get()
+                if (stalled > 5000 && !reported) {
+                    reported = true
+                    val st = android.os.Looper.getMainLooper().thread.stackTrace.joinToString("\n") { "    at $it" }
+                    NaroLog.w("Watchdog", "Main thread has not responded for ${stalled / 1000}s (possible ANR). Main thread stack:\n$st")
+                } else if (stalled <= 5000) reported = false
+            }
+        }, "naro-main-watchdog").apply { isDaemon = true; start() }
     }
 
     private fun isMainProcess(): Boolean = try {
@@ -53,10 +132,16 @@ class NaroApp : Application() {
     companion object { const val CHANNEL_DOWNLOADS = "downloads" }
 }
 
+/** Set by GameActivity so the process-wide crash handler can attribute a Java crash to the right launch session. */
+object GameSessionHolder { @Volatile var sessionId: String? = null }
+
 /** Manual dependency graph: explicit, no reflection, trivial to read. */
 class AppContainer(val app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val paths = LauncherPaths(app)
+    val logsDir = java.io.File(app.filesDir, "logs")
+    val sessions = SessionStore(java.io.File(logsDir, "sessions"))
+    val crashReporter = CrashReporter(app, sessions) { id -> try { paths.instanceDir(id) } catch (_: Exception) { null } }
     val db: NaroDatabase = Room.databaseBuilder(app, NaroDatabase::class.java, "naro.db").build()
     val settings = SettingsStore(app)
     val secure = SecureStore(app)
@@ -67,6 +152,7 @@ class AppContainer(val app: Application) {
 
     val versionRepo = VersionRepository(http, paths)
     val versionInstaller = VersionInstaller(paths, versionRepo, downloader, db.versions())
+    val installValidator = com.narostudios.launcher.diag.InstallValidator(paths, versionInstaller)
     val engineRuntime = com.narostudios.engine.EngineRuntime(app)
     val runtimeManager = JavaRuntimeManager(engineRuntime)
 
@@ -81,6 +167,6 @@ class AppContainer(val app: Application) {
 
     val launchController = LaunchController(
         app, paths, db.instances(), db.versions(), db.accounts(), accounts, versionInstaller, runtimeManager,
-        selectedAccount = { settings.settings.first().selectedAccountUuid },
+        sessions, crashReporter, selectedAccount = { settings.settings.first().selectedAccountUuid },
     )
 }

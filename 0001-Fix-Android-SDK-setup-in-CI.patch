@@ -1,0 +1,39 @@
+From 66be695b6c93c448f3d42be1db34f7deb692a094 Mon Sep 17 00:00:00 2001
+From: NARO <dev@naro.local>
+Date: Fri, 4 Dec 2026 06:43:58 +0000
+Subject: [PATCH] Fix Android SDK setup in CI
+
+---
+ .github/workflows/android.yml | 2 ++
+ .github/workflows/release.yml | 2 ++
+ 2 files changed, 4 insertions(+)
+
+diff --git a/.github/workflows/android.yml b/.github/workflows/android.yml
+index cebc322..75c1997 100644
+--- a/.github/workflows/android.yml
++++ b/.github/workflows/android.yml
+@@ -23,6 +23,8 @@ jobs:
+           java-version: 17
+ 
+       - uses: android-actions/setup-android@v3
++        with:
++          packages: platform-tools
+ 
+       - name: Install NDK and CMake (pinned)
+         run: sdkmanager "ndk;27.0.12077973" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index 6760bd8..e86f100 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -16,6 +16,8 @@ jobs:
+       - uses: actions/setup-java@v4
+         with: { distribution: temurin, java-version: 17 }
+       - uses: android-actions/setup-android@v3
++        with:
++          packages: platform-tools
+ 
+       - name: Install NDK and CMake (pinned)
+         run: sdkmanager "ndk;27.0.12077973" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+-- 
+2.43.0
+

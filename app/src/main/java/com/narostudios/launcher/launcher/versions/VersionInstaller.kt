@@ -58,6 +58,12 @@ class VersionInstaller(
         return installed
     }
 
+    /** The vanilla version id whose client jar a profile uses (follows `inheritsFrom` to the root). */
+    fun baseOf(id: String): String {
+        val json = NaroJson.decodeFromString(VersionJson.serializer(), paths.versionJson(id).readText())
+        return json.inheritsFrom?.let { baseOf(it) } ?: id
+    }
+
     /** Reads an installed version JSON and resolves `inheritsFrom` chains. */
     fun loadLocal(id: String): VersionJson {
         val json = NaroJson.decodeFromString(VersionJson.serializer(), paths.versionJson(id).readText())

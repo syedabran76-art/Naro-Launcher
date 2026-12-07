@@ -50,4 +50,11 @@ class EngineArgsTest {
         assertTrue(listOf("--add-exports", "net.minecraft.client.main/net.minecraft.client.main=ALL-UNNAMED").let { args().containsAll(it) })
         assertFalse("--add-exports" in args(req.copy(javaMajor = 8)))
     }
+
+    @Test fun javaSelectionPicksSmallestSatisfyingAndNeverDowngrades() {
+        assertEquals(8, JavaSelect.resolve(listOf(21, 8, 17), 8))
+        assertEquals(17, JavaSelect.resolve(listOf(8, 17, 21), 16))
+        assertEquals(21, JavaSelect.resolve(listOf(8, 17, 21), 21))
+        org.junit.Assert.assertNull(JavaSelect.resolve(listOf(8, 17, 21), 25))
+    }
 }

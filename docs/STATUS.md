@@ -2,6 +2,9 @@
 
 This file separates what was **actually executed** from what is **written but unverified**. Nothing here is a claim that the APK builds.
 
+## Latest CI evidence
+GitHub Actions run `47327682752` on commit `9f24d18` reported success (unit tests, lint, native build, `assembleDebug`). Changes after that commit (diagnostics, logging, crash reports, backups, profile/version improvements, the `text2speech` classpath fix) have **not** been through CI yet.
+
 ## Executed in the authoring environment
 | Check | Result |
 |---|---|
@@ -26,3 +29,7 @@ Caveat: those tests ran in a *harness*, with hand-written stubs for `org.junit` 
 3. **Microsoft sign-in**: needs your Entra app registration; see `MICROSOFT_AUTH.md`.
 4. **Forge/NeoForge**: need their installers executed on an on-device JRE; not implemented, shown as unavailable.
 5. **Physical-device testing**: everything runtime-related; see `DEVICE_TEST_PLAN.md`.
+
+## Diagnostics upgrade (this change set)
+Run in the stub harness (not Gradle): 27 tests (log format/redaction/rotation/NaroLog, stage tracker, crash analyzer/report, diagnostics runner, backup) + 22 (libraries incl. the text2speech regression, launch plan, engine argv, Java selection) + 20 (offline identity, skins, performance, mod resolver, compat) = **69 passed, 0 failed**. One real bug (Xbox identity token slipping through the redactor) was found and fixed by these tests.
+Written but not run anywhere: `SessionStoreTest`, the download-cancellation test, every new Compose screen, `CrashReporter` (exit info, logcat, GL probe), `GameActivity` result screen, FileProvider sharing, install validation, backups UI, profile rename/delete dialogs.

@@ -10,7 +10,14 @@ import com.tungsten.fclauncher.bridge.FCLBridgeCallback
 import com.oracle.dalvik.VMLauncher
 import java.io.File
 
+enum class EngineStage { INIT_FCL, START_JVM }
+enum class StageState { STARTED, COMPLETED, FAILED }
+
 interface EngineListener {
+    /** Real backend progress; emitted only when the corresponding step actually started/finished/failed. */
+    fun onStage(stage: EngineStage, state: StageState, detail: String?) {}
+    /** Engine's own diagnostics ([level] is DEBUG/INFO/WARNING/ERROR). Argument lists may contain credentials: callers must redact. */
+    fun onEngineLog(level: String, message: String, t: Throwable? = null) {}
     fun onLog(line: String)
     fun onCursorModeChange(grabbed: Boolean)
     /** Called exactly once when the JVM returns, crashes the launch sequence, or fails before starting. */
@@ -58,15 +65,25 @@ class FclEngine(private val context: Context) {
         check(bridge == null) { "Engine already started in this process" }
         FCLApp.attach(activity)
         val nativeDir = context.applicationInfo.nativeLibraryDir
+        listener.onEngineLog("INFO", "Engine start requested: surface ${widthPx}x$heightPx, Java ${req.javaMajor} required, gameDir=${req.gameDir}")
         val javaMajor = runtime.resolveJava(req.javaMajor)
-        if (javaMajor == null) { listener.onExit(-1, "No bundled Java runtime satisfies Java ${req.javaMajor}"); return }
+        if (javaMajor == null) {
+            listener.onStage(EngineStage.INIT_FCL, StageState.FAILED, "No bundled Java satisfies ${req.javaMajor}")
+            listener.onExit(-1, "No bundled Java runtime satisfies Java ${req.javaMajor}"); return
+        }
         if (!runtime.isJavaInstalled(javaMajor) || !runtime.isSupportInstalled()) {
+            listener.onStage(EngineStage.INIT_FCL, StageState.FAILED, "Runtime not unpacked")
             listener.onExit(-1, "Runtime files are not unpacked (Java $javaMajor)"); return
         }
         val javaHome = runtime.javaHome(javaMajor)
+        listener.onEngineLog("INFO", "Using Java $javaMajor at $javaHome; native libs at $nativeDir; abi=${Build.SUPPORTED_ABIS.joinToString()}")
         req.logFile.parentFile?.mkdirs()
 
-        val b = FCLBridge()
+        listener.onStage(EngineStage.INIT_FCL, StageState.STARTED, "Loading native bridge (libpojavexec)")
+        val b = try { FCLBridge() } catch (t: Throwable) {
+            listener.onEngineLog("ERROR", "FCLBridge construction failed", t)
+            listener.onStage(EngineStage.INIT_FCL, StageState.FAILED, t.toString()); listener.onExit(-1, "Engine failed to initialise: ${t.message ?: t.javaClass.simpleName}"); return
+        }
         bridge = b
         b.setLogPath(req.logFile.absolutePath)
         b.setGameDir(req.gameDir.absolutePath)          // non-null game dir selects the Minecraft (non-AWT) window path
@@ -74,28 +91,47 @@ class FclEngine(private val context: Context) {
         b.setThread(Thread({
             try {
                 val libPath = libraryPath(javaHome, nativeDir)
+                listener.onEngineLog("DEBUG", "LD_LIBRARY_PATH=$libPath")
                 applyEnvironment(b, javaHome, libPath, nativeDir, req)
                 b.chdir(req.gameDir.absolutePath)
-                preloadJava(b, javaHome)
-                b.dlopen("$nativeDir/libopenal.so")
-                b.dlopen("$nativeDir/$GL_LIB")
+                preloadJava(b, javaHome, listener)
+                dlopenLogged(b, "$nativeDir/libopenal.so", listener)
+                dlopenLogged(b, "$nativeDir/$GL_LIB", listener)
                 val args = buildArgs(req.copy(javaMajor = javaMajor), javaHome, libPath, nativeDir)
+                listener.onEngineLog("INFO", "JVM argv (${args.size} entries): " + args.joinToString(" "))
                 b.setLdLibraryPath(libPath)
                 b.setupExitTrap(b)
                 FCLBridge.initializeHooks()
+                listener.onStage(EngineStage.START_JVM, StageState.STARTED, "Calling VMLauncher.launchJVM")
                 val code = VMLauncher.launchJVM(args.toTypedArray())
+                listener.onEngineLog("INFO", "launchJVM returned $code")
                 b.onExit(code)                          // reports through the callback below
             } catch (t: Throwable) {
-                listener.onLog("Engine failure: $t")
+                listener.onEngineLog("ERROR", "Engine thread failed", t)
+                listener.onStage(EngineStage.START_JVM, StageState.FAILED, t.toString())
                 listener.onExit(-1, "Engine failed before the game started: ${t.message ?: t.javaClass.simpleName}")
             }
         }, "naro-jvm"))
-        b.execute(surface, object : FCLBridgeCallback {
-            override fun onCursorModeChange(mode: Int) = listener.onCursorModeChange(mode == FCLBridge.CursorDisabled)
-            override fun onLog(log: String) = listener.onLog(log)
-            override fun onExit(code: Int) = listener.onExit(code, if (code == 0) null else "The game exited with code $code")
-        })
+        try {
+            b.execute(surface, object : FCLBridgeCallback {
+                override fun onCursorModeChange(mode: Int) = listener.onCursorModeChange(mode == FCLBridge.CursorDisabled)
+                override fun onLog(log: String) = listener.onLog(log)
+                override fun onExit(code: Int) = listener.onExit(code, if (code == 0) null else "The game exited with code $code")
+            })
+            listener.onStage(EngineStage.INIT_FCL, StageState.COMPLETED, "Native bridge loaded, surface attached")
+        } catch (t: Throwable) {     // includes UnsatisfiedLinkError from System.loadLibrary in the bridge's static init
+            listener.onEngineLog("ERROR", "FCLBridge.execute failed", t)
+            listener.onStage(EngineStage.INIT_FCL, StageState.FAILED, t.toString())
+            listener.onExit(-1, "Native bridge failed to start: ${t.message ?: t.javaClass.simpleName}")
+            return
+        }
         b.pushEventWindow(widthPx, heightPx)
+    }
+
+    private fun dlopenLogged(b: FCLBridge, path: String, listener: EngineListener): Boolean {
+        val h = b.dlopen(path)
+        if (h == 0L) listener.onEngineLog("WARNING", "dlopen failed (handle 0): $path") else listener.onEngineLog("DEBUG", "dlopen ok: $path")
+        return h != 0L
     }
 
     private fun applyEnvironment(b: FCLBridge, javaHome: File, libPath: String, nativeDir: String, req: EngineLaunchRequest) {
@@ -117,12 +153,20 @@ class FclEngine(private val context: Context) {
         env.forEach { (k, v) -> b.setenv(k, v) }
     }
 
-    /** dlopen order from FoldCraftLauncher: core JRE libraries first, then every remaining .so. */
-    private fun preloadJava(b: FCLBridge, javaHome: File) {
+    /** dlopen order from FoldCraftLauncher: core JRE libraries first, then every remaining .so. Failures are logged, not hidden. */
+    private fun preloadJava(b: FCLBridge, javaHome: File, listener: EngineListener) {
         fun lib(n: String) = EngineRuntime.findLib(javaHome, n)?.absolutePath
-        listOf("libjli.so", "libjvm.so", "libfreetype.so", "libverify.so", "libjava.so", "libnet.so", "libnio.so",
-            "libawt.so", "libawt_headless.so", "libfontmanager.so").forEach { n -> lib(n)?.let { b.dlopen(it) } }
-        javaHome.walkTopDown().filter { it.isFile && it.name.endsWith(".so") }.forEach { b.dlopen(it.absolutePath) }
+        for (n in listOf("libjli.so", "libjvm.so", "libfreetype.so", "libverify.so", "libjava.so", "libnet.so", "libnio.so",
+            "libawt.so", "libawt_headless.so", "libfontmanager.so")) {
+            val p = lib(n)
+            if (p == null) listener.onEngineLog(if (n in CORE_LIBS) "ERROR" else "DEBUG", "JRE library not found in runtime: $n")
+            else dlopenLogged(b, p, listener)
+        }
+        var ok = 0; val failed = ArrayList<String>()
+        javaHome.walkTopDown().filter { it.isFile && it.name.endsWith(".so") }.forEach { f ->
+            if (b.dlopen(f.absolutePath) != 0L) ok++ else failed += f.name
+        }
+        listener.onEngineLog(if (failed.isEmpty()) "INFO" else "WARNING", "Preloaded $ok JRE libraries; ${failed.size} failed${if (failed.isEmpty()) "" else ": " + failed.take(15).joinToString()}")
     }
 
     // --- Input (all thread-safe thin wrappers over the bridge) ---------------------------------
@@ -142,5 +186,6 @@ class FclEngine(private val context: Context) {
 
     companion object {
         const val GL_LIB = EngineArgs.GL_LIB
+        private val CORE_LIBS = setOf("libjli.so", "libjvm.so", "libjava.so")
     }
 }

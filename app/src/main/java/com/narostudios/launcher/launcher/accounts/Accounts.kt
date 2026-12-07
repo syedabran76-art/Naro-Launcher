@@ -6,6 +6,7 @@ import com.narostudios.launcher.data.db.AccountDao
 import com.narostudios.launcher.data.db.AccountEntity
 import com.narostudios.launcher.data.security.SecureStore
 import com.narostudios.launcher.data.settings.SettingsStore
+import kotlinx.coroutines.flow.first
 
 /** What the game process receives. `userType` is "msa" or "legacy". */
 data class GameSession(val name: String, val uuid: String, val accessToken: String, val userType: String)
@@ -26,6 +27,28 @@ class AccountRepository(
         dao.upsert(account)
         settings.selectAccount(account.uuid)
         return account
+    }
+
+    /**
+     * Offline UUIDs are derived from the name, so renaming creates a new identity: the old profile row is replaced.
+     * Singleplayer worlds stay, but per-player data keyed by the old UUID (inventory in existing worlds) does not follow.
+     */
+    suspend fun renameOffline(uuid: String, newName: String): AccountEntity {
+        val old = dao.get(uuid) ?: throw IllegalArgumentException("Profile no longer exists")
+        require(old.type == "offline") { "Only offline profiles can be renamed" }
+        val trimmed = newName.trim()
+        require(OfflineIdentity.isValidName(trimmed)) { "Use 3-16 letters, numbers or underscores" }
+        val newUuid = OfflineIdentity.uuidFor(trimmed)
+        if (newUuid == uuid) return old
+        require(dao.get(newUuid) == null) { "A profile named '$trimmed' already exists" }
+        val renamed = old.copy(uuid = newUuid, name = trimmed)
+        dao.upsert(renamed)
+        dao.delete(uuid)
+        java.io.File(old.skinPath ?: "").takeIf { old.skinPath != null && it.isFile }?.let { f ->
+            val moved = java.io.File(f.parentFile, "$newUuid.png"); if (f.renameTo(moved)) dao.upsert(renamed.copy(skinPath = moved.absolutePath))
+        }
+        if (settings.settings.first().selectedAccountUuid == uuid) settings.selectAccount(newUuid)
+        return dao.get(newUuid) ?: renamed
     }
 
     suspend fun beginMicrosoft(): DeviceCode = auth.requestDeviceCode()

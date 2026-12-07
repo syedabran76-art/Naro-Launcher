@@ -60,3 +60,8 @@ object EngineArgs {
             listOf(WRAPPER_MAIN, req.mainClass) + req.gameArgs
     }
 }
+
+/** Pure runtime selection: the smallest bundled Java that satisfies the requirement; never an older one. */
+object JavaSelect {
+    fun resolve(bundled: List<Int>, required: Int): Int? = bundled.sorted().firstOrNull { it >= required }
+}

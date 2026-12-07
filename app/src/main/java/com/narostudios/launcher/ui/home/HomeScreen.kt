@@ -71,7 +71,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun HomeScreen(container: AppContainer, onGoVersions: () -> Unit, onGoProfiles: () -> Unit) {
+fun HomeScreen(container: AppContainer, onGoVersions: () -> Unit, onGoProfiles: () -> Unit, onOpenSession: (String) -> Unit = {}) {
     val vm = naroViewModel(container) { HomeViewModel(it) }
     val ui by vm.ui.collectAsState()
     val active = ui.downloads.filter { it.state == DownloadState.RUNNING || it.state == DownloadState.QUEUED || it.state == DownloadState.FAILED }
@@ -101,6 +101,8 @@ fun HomeScreen(container: AppContainer, onGoVersions: () -> Unit, onGoProfiles: 
                 ui.instance != null -> LaunchBlock(ui.launch, onPlay = vm::play, onDismiss = vm::dismissLaunch)
             }
         }
+
+        item { LastLaunchCard(container, onOpenSession) }
 
         if (active.isNotEmpty()) {
             item { SectionLabel("Activity") }
@@ -138,7 +140,7 @@ private fun LaunchBlock(state: LaunchState, onPlay: () -> Unit, onDismiss: () ->
                 NaroButton("Dismiss", onDismiss, kind = ButtonKind.Quiet)
             }
             is LaunchState.Failed -> Banner("Launch failed", state.message, BannerTone.Error) { NaroButton("Dismiss", onDismiss, kind = ButtonKind.Quiet) }
-            LaunchState.HandedOff -> Text("Handed off to the game process.", color = Naro.Lichen)
+            is LaunchState.HandedOff -> Text("Handed off to the game process. Stages are tracked below.", color = Naro.PaperDim)
             LaunchState.Idle -> Unit
         }
     }
@@ -176,6 +178,42 @@ fun DownloadRow(d: DownloadEntity, onCancel: () -> Unit, onClear: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** Live tracker for the newest launch attempt (polls the real stage log) and its final result. */
+@Composable
+private fun LastLaunchCard(container: AppContainer, onOpen: (String) -> Unit) {
+    val s by androidx.compose.runtime.produceState<com.narostudios.launcher.diag.SessionSummary?>(null) {
+        while (true) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.sessions.list().firstOrNull() }
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    val cur = s ?: return
+    val status = cur.status
+    val accent = when (status) {
+        com.narostudios.launcher.diag.SessionStatus.SUCCESS -> Naro.Lichen
+        com.narostudios.launcher.diag.SessionStatus.RUNNING -> Naro.Ember
+        else -> Naro.Rust
+    }
+    Panel(Modifier.fillMaxWidth(), accent = accent.copy(alpha = 0.6f)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (status == com.narostudios.launcher.diag.SessionStatus.RUNNING) "Launch in progress" else "Last launch", style = MaterialTheme.typography.titleMedium, color = Naro.Paper, modifier = Modifier.weight(1f))
+                Tag(status.name, accent)
+            }
+            val m = cur.meta
+            Text("${m?.baseVersion ?: "?"} · ${m?.loader ?: ""} · ${m?.profileType ?: ""} profile", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
+            if (status == com.narostudios.launcher.diag.SessionStatus.RUNNING) com.narostudios.launcher.ui.diag.StageList(cur)
+            else {
+                cur.result?.let { r ->
+                    Text(r.reason ?: if (status == com.narostudios.launcher.diag.SessionStatus.SUCCESS) "Exited normally." else "No reason recorded.", color = Naro.Paper, style = MaterialTheme.typography.bodyMedium)
+                    if (status != com.narostudios.launcher.diag.SessionStatus.SUCCESS) Text("Cause: ${r.causeLabel ?: "Unknown"}${if (r.causeIdentified) "" else " (not identified)"} · last completed stage: ${r.lastStage ?: "none"}", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            NaroButton("Details", { onOpen(cur.id) }, kind = ButtonKind.Quiet)
         }
     }
 }

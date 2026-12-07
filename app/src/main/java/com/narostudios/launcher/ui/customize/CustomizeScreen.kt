@@ -87,6 +87,9 @@ class CustomizeViewModel(private val c: AppContainer) : ViewModel() {
     }
     fun select(uuid: String) = viewModelScope.launch { c.accounts.select(uuid) }
     fun remove(uuid: String) = viewModelScope.launch { c.accounts.remove(uuid) }
+    fun rename(uuid: String, name: String) = viewModelScope.launch {
+        try { c.accounts.renameOffline(uuid, name); say(BannerTone.Info, "Profile renamed.") } catch (e: Exception) { say(BannerTone.Error, e.userMessage()) }
+    }
 
     fun startMicrosoft() {
         loginJob?.cancel()
@@ -146,6 +149,9 @@ class CustomizeViewModel(private val c: AppContainer) : ViewModel() {
     }
 }
 
+private val renaming = androidx.compose.runtime.mutableStateOf<AccountEntity?>(null)
+private val removing = androidx.compose.runtime.mutableStateOf<AccountEntity?>(null)
+
 private enum class Tab(val label: String) { PROFILES("Profiles"), SKINS("Skin"), CAPES("Capes") }
 
 @Composable
@@ -170,6 +176,30 @@ fun CustomizeScreen(container: AppContainer) {
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
+    removing.value?.let { a ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { removing.value = null },
+            title = { Text("Delete profile ${a.name}?") },
+            text = { Text(if (a.type == "microsoft") "This signs the account out of NARO on this device and deletes its stored tokens. Your Microsoft account is not affected." else "This removes the offline profile and its skin from NARO. Worlds are not deleted.") },
+            confirmButton = { androidx.compose.material3.TextButton({ vm.remove(a.uuid); removing.value = null }) { Text("Delete", color = Naro.Rust) } },
+            dismissButton = { androidx.compose.material3.TextButton({ removing.value = null }) { Text("Cancel") } },
+        )
+    }
+    renaming.value?.let { a ->
+        var name by remember(a.uuid) { mutableStateOf(a.name) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { renaming.value = null },
+            title = { Text("Rename ${a.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Player name") }, supportingText = { Text("3–16 letters, numbers or underscores") })
+                    Text("Offline UUIDs come from the name, so a renamed profile is a new player identity: existing worlds stay, but per-player data inside old worlds (like inventories) will not follow.", style = MaterialTheme.typography.labelSmall)
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton({ vm.rename(a.uuid, name); renaming.value = null }, enabled = name.length in 3..16 && name != a.name) { Text("Rename") } },
+            dismissButton = { androidx.compose.material3.TextButton({ renaming.value = null }) { Text("Cancel") } },
+        )
+    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.profilesTab(vm: CustomizeViewModel, ui: CustomizeUi) {
@@ -185,7 +215,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.profilesTab(vm: Custo
                     Mono(a.uuid.take(8) + "…", Naro.PaperDim)
                 }
                 Tag(a.type, if (a.type == "microsoft") Naro.Lichen else Naro.PaperDim)
-                NaroButton("Remove", { vm.remove(a.uuid) }, kind = ButtonKind.Danger)
+                if (a.uuid == ui.selected?.uuid) Tag("default", Naro.Ember)
+                if (a.type == "offline") NaroButton("Rename", { renaming.value = a }, kind = ButtonKind.Quiet)
+                NaroButton("Remove", { removing.value = a }, kind = ButtonKind.Danger)
             }
         }
     }

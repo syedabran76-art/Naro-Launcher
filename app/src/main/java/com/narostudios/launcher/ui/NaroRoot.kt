@@ -33,7 +33,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import com.narostudios.launcher.AppContainer
+import com.narostudios.launcher.MainRequest
+import com.narostudios.launcher.ui.diag.DiagnosticsScreen
+import com.narostudios.launcher.ui.diag.SessionScreen
+import com.narostudios.launcher.ui.logs.LogsScreen
+import kotlinx.coroutines.launch
 import com.narostudios.launcher.ui.customize.CustomizeScreen
 import com.narostudios.launcher.ui.home.HomeScreen
 import com.narostudios.launcher.ui.mods.ModsScreen
@@ -47,18 +55,39 @@ private enum class Dest(val label: String, val icon: ImageVector) {
     STYLE("Style", Icons.Rounded.Checkroom), SETTINGS("Tune", Icons.Rounded.Tune),
 }
 
+/** Full-screen pages opened from Tune / the crash screen / Home. Kept as a simple string key so it survives rotation. */
 @Composable
-fun NaroRoot(container: AppContainer) {
+fun NaroRoot(container: AppContainer, request: MainRequest? = null, onRequestConsumed: () -> Unit = {}) {
     NaroTheme {
         var dest by rememberSaveable { mutableStateOf(Dest.HOME) }
-        Scaffold(containerColor = Naro.Ink, bottomBar = { NaroNavBar(dest) { dest = it } }) { pad ->
+        var overlay by rememberSaveable { mutableStateOf<String?>(null) }   // "logs", "logs:<sessionId>", "diag", "session:<id>"
+        val scope = rememberCoroutineScope()
+
+        LaunchedEffect(request) {
+            when (request) {
+                is MainRequest.OpenSession -> { dest = Dest.SETTINGS; overlay = "session:${request.id}"; onRequestConsumed() }
+                is MainRequest.Retry -> { dest = Dest.HOME; overlay = null; onRequestConsumed(); scope.launch { container.launchController.launch(request.instanceId) } }
+                null -> Unit
+            }
+        }
+        BackHandler(enabled = overlay != null) { overlay = null }
+
+        Scaffold(containerColor = Naro.Ink, bottomBar = { NaroNavBar(dest) { dest = it; overlay = null } }) { pad ->
             Box(Modifier.fillMaxSize().padding(pad).statusBarsPadding()) {
-                when (dest) {
-                    Dest.HOME -> HomeScreen(container, onGoVersions = { dest = Dest.VERSIONS }, onGoProfiles = { dest = Dest.STYLE })
-                    Dest.VERSIONS -> VersionsScreen(container)
-                    Dest.MODS -> ModsScreen(container)
-                    Dest.STYLE -> CustomizeScreen(container)
-                    Dest.SETTINGS -> SettingsScreen(container)
+                val o = overlay
+                when {
+                    o == "logs" -> LogsScreen(container, null) { overlay = null }
+                    o != null && o.startsWith("logs:") -> LogsScreen(container, o.removePrefix("logs:")) { overlay = null }
+                    o == "diag" -> DiagnosticsScreen(container) { overlay = null }
+                    o != null && o.startsWith("session:") -> SessionScreen(container, o.removePrefix("session:"), onBack = { overlay = null },
+                        onOpenLogs = { overlay = "logs:$it" }, onRetry = { id -> overlay = null; dest = Dest.HOME; scope.launch { container.launchController.launch(id) } })
+                    else -> when (dest) {
+                        Dest.HOME -> HomeScreen(container, onGoVersions = { dest = Dest.VERSIONS }, onGoProfiles = { dest = Dest.STYLE }, onOpenSession = { overlay = "session:$it" })
+                        Dest.VERSIONS -> VersionsScreen(container)
+                        Dest.MODS -> ModsScreen(container)
+                        Dest.STYLE -> CustomizeScreen(container)
+                        Dest.SETTINGS -> SettingsScreen(container, onOpenLogs = { overlay = "logs" }, onOpenDiagnostics = { overlay = "diag" })
+                    }
                 }
             }
         }
