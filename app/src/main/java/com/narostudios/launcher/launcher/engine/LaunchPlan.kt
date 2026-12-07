@@ -41,7 +41,7 @@ data class LaunchContext(
 )
 
 object LaunchPlanBuilder {
-    private val VAR = Regex("\\$\\{([a-zA-Z0-9_]+)}")
+    private val VAR = Regex("\\$\\{([a-zA-Z0-9_]+)\\}")
 
     fun build(version: VersionJson, ctx: LaunchContext): LaunchPlan {
         val features = buildSet {
