@@ -2,7 +2,6 @@ package com.narostudios.launcher
 
 import com.narostudios.launcher.core.Hashing
 import com.narostudios.launcher.core.NaroException
-import com.narostudios.launcher.network.buildHttpClient
 import com.narostudios.launcher.launcher.downloads.Checksums
 import com.narostudios.launcher.launcher.downloads.DownloadOptions
 import com.narostudios.launcher.launcher.downloads.FileDownloader
@@ -39,7 +38,7 @@ class FileDownloaderResumeTest {
             File(dest.path + ".part.meta").writeText("url:$url\netag:\"v1\"\n")
             val reported = AtomicLong(0)
             runSuspend {
-                FileDownloader(buildHttpClient()).download(
+                FileDownloader(testHttpClient()).download(
                     url, dest,
                     options = DownloadOptions(attempts = 1, expectedSize = body.length.toLong()),
                     onProgressDelta = { reported.addAndGet(it) },
@@ -48,7 +47,7 @@ class FileDownloaderResumeTest {
             assertEquals(body, dest.readText())
             assertFalse(part.exists())
             assertEquals(body.length.toLong(), reported.get())
-            val req = server.takeRequest()
+            val req = (server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS) ?: error("MockWebServer did not receive request within 5 seconds"))
             assertTrue(req.getHeader("Range")!!.contains("$half-"))
         }
     }
@@ -65,13 +64,13 @@ class FileDownloaderResumeTest {
             File(dest.path + ".part").writeText("PARTIAL")
             File(dest.path + ".part.meta").writeText("etag:\"v1\"\n") // no url:
             runSuspend {
-                FileDownloader(buildHttpClient()).download(
+                FileDownloader(testHttpClient()).download(
                     url, dest,
                     options = DownloadOptions(attempts = 1, expectedSize = body.length.toLong()),
                 )
             }
             assertEquals(body, dest.readText())
-            assertEquals(null, server.takeRequest().getHeader("Range"))
+            assertEquals(null, (server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS) ?: error("MockWebServer did not receive request within 5 seconds")).getHeader("Range"))
         }
     }
 
@@ -81,7 +80,7 @@ class FileDownloaderResumeTest {
             val dest = File(tmp(), "bad.bin")
             try {
                 runSuspend {
-                    FileDownloader(buildHttpClient()).download(
+                    FileDownloader(testHttpClient()).download(
                         server.url("/f").toString(), dest,
                         Checksums(sha1 = "0".repeat(40)),
                         DownloadOptions(attempts = 1),
@@ -99,10 +98,11 @@ class FileDownloaderResumeTest {
             server.enqueue(MockResponse().setBody(body))
             server.enqueue(MockResponse().setBody(body))
             val dest = File(tmp(), "same.bin")
-            val dl = FileDownloader(buildHttpClient())
+            val dl = FileDownloader(testHttpClient())
             val sha1 = Hashing.hex(java.security.MessageDigest.getInstance("SHA-1").digest(body.toByteArray()))
-            kotlinx.coroutines.runBlocking {
-                coroutineScope {
+            runSuspend {
+                kotlinx.coroutines.withTimeout(15_000) {
+                    coroutineScope {
                     val j1 = async(Dispatchers.IO) {
                         dl.download(server.url("/a").toString(), dest, Checksums(sha1 = sha1), DownloadOptions(attempts = 1))
                     }
@@ -111,6 +111,7 @@ class FileDownloaderResumeTest {
                     }
                     j1.await()
                     j2.await()
+                    }
                 }
             }
             assertEquals(body, dest.readText())

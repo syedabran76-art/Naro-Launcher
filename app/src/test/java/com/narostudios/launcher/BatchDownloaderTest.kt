@@ -5,7 +5,6 @@ import com.narostudios.launcher.launcher.downloads.ConcurrencyMode
 import com.narostudios.launcher.launcher.downloads.DownloadTask
 import com.narostudios.launcher.launcher.downloads.FileDownloader
 import com.narostudios.launcher.launcher.downloads.SourceFailover
-import com.narostudios.launcher.network.buildHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -32,7 +31,7 @@ class BatchDownloaderTest {
             val tasks = (1..20).map { i ->
                 DownloadTask("f$i", listOf(server.url("/$i").toString()), File(dir, "$i.bin"), expectedSize = 2000)
             }
-            val batch = BatchDownloader(FileDownloader(buildHttpClient()))
+            val batch = BatchDownloader(FileDownloader(testHttpClient()))
             runSuspend {
                 batch.downloadAll(tasks, ConcurrencyMode.LOW, attempts = 1)
             }
@@ -55,7 +54,7 @@ class BatchDownloaderTest {
             assertFalse(f.isUrlBlocked(server.url("/other").toString()))
             val dest = File(tmp(), "sib.bin")
             runSuspend {
-                BatchDownloader(FileDownloader(buildHttpClient()), f).downloadAll(
+                BatchDownloader(FileDownloader(testHttpClient()), f).downloadAll(
                     listOf(DownloadTask("sib", listOf(server.url("/other").toString()), dest, expectedSize = 4)),
                     ConcurrencyMode.LOW, attempts = 1,
                 )
@@ -71,7 +70,7 @@ class BatchDownloaderTest {
                 good.enqueue(MockResponse().setBody("GOOD"))
                 val dest = File(tmp(), "fb.bin")
                 runSuspend {
-                    BatchDownloader(FileDownloader(buildHttpClient())).downloadAll(
+                    BatchDownloader(FileDownloader(testHttpClient())).downloadAll(
                         listOf(
                             DownloadTask(
                                 "fb",

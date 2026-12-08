@@ -5,7 +5,6 @@ import com.narostudios.launcher.core.NaroException
 import com.narostudios.launcher.launcher.downloads.Checksums
 import com.narostudios.launcher.launcher.downloads.DownloadOptions
 import com.narostudios.launcher.launcher.downloads.FileDownloader
-import com.narostudios.launcher.network.buildHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -25,7 +24,7 @@ class FileDownloaderTest {
             server.enqueue(MockResponse().setBody(body))
             val dest = File(tmp(), "a/b.bin"); var bytes = 0L
             val sha1 = Hashing.hex(java.security.MessageDigest.getInstance("SHA-1").digest(body.toByteArray()))
-            runSuspend { FileDownloader(buildHttpClient()).download(server.url("/f").toString(), dest, Checksums(sha1 = sha1), DownloadOptions(attempts = 1), onProgressDelta = { bytes += it }) }
+            runSuspend { FileDownloader(testHttpClient()).download(server.url("/f").toString(), dest, Checksums(sha1 = sha1), DownloadOptions(attempts = 1), onProgressDelta = { bytes += it }) }
             assertEquals(body, dest.readText()); assertEquals(body.length.toLong(), bytes)
             assertFalse(File(dest.path + ".part").exists())
         }
@@ -36,7 +35,7 @@ class FileDownloaderTest {
             server.enqueue(MockResponse().setBody(body))
             val dest = File(tmp(), "bad.bin"); var bytes = 0L
             try {
-                runSuspend { FileDownloader(buildHttpClient()).download(server.url("/f").toString(), dest, Checksums(sha1 = "0".repeat(40)), DownloadOptions(attempts = 1), onProgressDelta = { bytes += it }) }
+                runSuspend { FileDownloader(testHttpClient()).download(server.url("/f").toString(), dest, Checksums(sha1 = "0".repeat(40)), DownloadOptions(attempts = 1), onProgressDelta = { bytes += it }) }
                 fail("expected Integrity")
             } catch (e: NaroException.Integrity) { /* expected */ }
             assertFalse(dest.exists()); assertFalse(File(dest.path + ".part").exists())
@@ -48,7 +47,7 @@ class FileDownloaderTest {
         MockWebServer().use { server ->
             val dest = File(tmp(), "ok.bin").apply { writeText(body) }
             val sha1 = Hashing.sha1(dest)
-            runSuspend { FileDownloader(buildHttpClient()).download(server.url("/f").toString(), dest, Checksums(sha1 = sha1), DownloadOptions(attempts = 1)) }
+            runSuspend { FileDownloader(testHttpClient()).download(server.url("/f").toString(), dest, Checksums(sha1 = sha1), DownloadOptions(attempts = 1)) }
             assertEquals(0, server.requestCount)
         }
     }
@@ -57,7 +56,7 @@ class FileDownloaderTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(500)); server.enqueue(MockResponse().setBody(body))
             val dest = File(tmp(), "r.bin")
-            runSuspend { FileDownloader(buildHttpClient()).download(server.url("/f").toString(), dest, options = DownloadOptions(attempts = 2)) }
+            runSuspend { FileDownloader(testHttpClient()).download(server.url("/f").toString(), dest, options = DownloadOptions(attempts = 2)) }
             assertTrue(dest.isFile); assertEquals(2, server.requestCount)
         }
     }
@@ -67,10 +66,12 @@ class FileDownloaderTest {
             server.enqueue(MockResponse().setBody("x".repeat(200_000)).throttleBody(2_000, 100, java.util.concurrent.TimeUnit.MILLISECONDS))
             val dest = File(tmp(), "c.bin"); var cancelled = false
             kotlinx.coroutines.runBlocking {
-                val job = launch(kotlinx.coroutines.Dispatchers.IO) { FileDownloader(buildHttpClient()).download(server.url("/f").toString(), dest) }
+                kotlinx.coroutines.withTimeout(15_000) {
+                val job = launch(kotlinx.coroutines.Dispatchers.IO) { FileDownloader(testHttpClient()).download(server.url("/f").toString(), dest) }
                 kotlinx.coroutines.delay(600)
                 job.cancel(); job.join(); cancelled = job.isCancelled
             }
+                }
             assertTrue(cancelled); assertFalse(dest.exists())
         }
     }
@@ -84,16 +85,16 @@ class FileDownloaderTest {
             server.enqueue(MockResponse().setResponseCode(206).setBody(rest).addHeader("Content-Range", "bytes ${half.length}-${full.length - 1}/${full.length}"))
             val dest = File(tmp(), "resume.bin")
             val part = File(dest.path + ".part").apply { writeText(half) }
-            runSuspend { FileDownloader(buildHttpClient()).download(server.url("/f").toString(), dest, options = DownloadOptions(attempts = 1)) }
+            runSuspend { FileDownloader(testHttpClient()).download(server.url("/f").toString(), dest, options = DownloadOptions(attempts = 1)) }
             assertEquals(full, dest.readText())
             assertFalse(part.exists())
-            val req = server.takeRequest()
+            val req = (server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS) ?: error("MockWebServer did not receive request within 5 seconds"))
             assertEquals("bytes=${half.length}-", req.getHeader("Range"))
         }
     }
 
     @Test fun parsesContentRange() {
-        val dl = FileDownloader(buildHttpClient())
+        val dl = FileDownloader(testHttpClient())
         val r = dl.parseContentRange("bytes 100-199/1000")!!
         assertEquals(100L, r.start)
         assertEquals(199L, r.end)
@@ -108,7 +109,7 @@ class FileDownloaderTest {
             val dest = File(tmp(), "r200.bin")
             File(dest.path + ".part").writeText("PARTIAL")
             runSuspend {
-                FileDownloader(buildHttpClient()).download(
+                FileDownloader(testHttpClient()).download(
                     server.url("/f").toString(), dest, options = DownloadOptions(attempts = 1),
                 )
             }
@@ -123,7 +124,7 @@ class FileDownloaderTest {
             File(dest.path + ".part").writeText("PARTIAL")
             try {
                 runSuspend {
-                    FileDownloader(buildHttpClient()).download(
+                    FileDownloader(testHttpClient()).download(
                         server.url("/f").toString(), dest,
                         options = DownloadOptions(attempts = 1, expectedSize = 9999),
                     )

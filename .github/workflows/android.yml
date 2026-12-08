@@ -35,8 +35,8 @@ jobs:
         run: ./scripts/fetch-engine.sh && ./scripts/prepare-engine-assets.sh
 
       - name: Unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
-
+        timeout-minutes: 15
+        run: ./gradlew --no-daemon --console=plain --stacktrace --info testDebugUnitTest
       - name: Lint
         run: ./gradlew --no-daemon lintDebug
 

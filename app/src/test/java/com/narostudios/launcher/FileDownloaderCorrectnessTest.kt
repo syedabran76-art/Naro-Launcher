@@ -2,7 +2,6 @@ package com.narostudios.launcher
 
 import com.narostudios.launcher.core.Hashing
 import com.narostudios.launcher.core.NaroException
-import com.narostudios.launcher.network.buildHttpClient
 import com.narostudios.launcher.launcher.downloads.Checksums
 import com.narostudios.launcher.launcher.downloads.DownloadOptions
 import com.narostudios.launcher.launcher.downloads.DownloadStats
@@ -30,7 +29,7 @@ class FileDownloaderCorrectnessTest {
             val progress = AtomicLong(0)
             val network = AtomicLong(0)
             runSuspend {
-                FileDownloader(buildHttpClient()).download(
+                FileDownloader(testHttpClient()).download(
                     server.url("/never").toString(), dest,
                     options = DownloadOptions(attempts = 1, expectedSize = body.length.toLong()),
                     onProgressDelta = { progress.addAndGet(it) },
@@ -59,7 +58,7 @@ class FileDownloaderCorrectnessTest {
             File(dest.path + ".part.meta").writeText("url:$url\netag:\"v1\"\n")
             val progress = AtomicLong(0)
             runSuspend {
-                FileDownloader(buildHttpClient()).download(
+                FileDownloader(testHttpClient()).download(
                     url, dest,
                     options = DownloadOptions(attempts = 1, expectedSize = body.length.toLong()),
                     onProgressDelta = { progress.addAndGet(it) },
@@ -67,7 +66,7 @@ class FileDownloaderCorrectnessTest {
             }
             assertEquals(body, dest.readText())
             assertEquals(body.length.toLong(), progress.get())
-            val req = server.takeRequest()
+            val req = (server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS) ?: error("MockWebServer did not receive request within 5 seconds"))
             assertTrue(req.getHeader("Range")!!.startsWith("bytes=$half-"))
         }
     }
@@ -84,13 +83,13 @@ class FileDownloaderCorrectnessTest {
             File(dest.path + ".part").writeText("OLDPARTIAL")
             File(dest.path + ".part.meta").writeText("url:https://other.example/file\netag:\"v1\"\n")
             runSuspend {
-                FileDownloader(buildHttpClient()).download(
+                FileDownloader(testHttpClient()).download(
                     url, dest,
                     options = DownloadOptions(attempts = 1, expectedSize = body.length.toLong()),
                 )
             }
             assertEquals(body, dest.readText())
-            val req = server.takeRequest()
+            val req = (server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS) ?: error("MockWebServer did not receive request within 5 seconds"))
             assertEquals(null, req.getHeader("Range")) // full GET, not resume
         }
     }
@@ -99,7 +98,7 @@ class FileDownloaderCorrectnessTest {
         val dir = tmp()
         val dest = File(dir, "keep.bin").apply { writeText("ORIGINAL") }
         val part = File(dir, "keep.bin.part").apply { writeText("NEWDATA!") }
-        val dl = FileDownloader(buildHttpClient())
+        val dl = FileDownloader(testHttpClient())
         try {
             dl.replaceAtomically(part, dest, FileDownloader.ReplaceFailStage.AFTER_BACKUP)
             fail("expected failure")
@@ -111,7 +110,7 @@ class FileDownloaderCorrectnessTest {
         val dir = tmp()
         val dest = File(dir, "keep2.bin").apply { writeText("ORIGINAL2") }
         val part = File(dir, "keep2.bin.part").apply { writeText("NEWDATA2") }
-        val dl = FileDownloader(buildHttpClient())
+        val dl = FileDownloader(testHttpClient())
         try {
             dl.replaceAtomically(part, dest, FileDownloader.ReplaceFailStage.DURING_MOVE)
             fail("expected failure")
@@ -125,7 +124,7 @@ class FileDownloaderCorrectnessTest {
             val sha1 = Hashing.hex(java.security.MessageDigest.getInstance("SHA-1").digest(payload.toByteArray()))
             repeat(8) { server.enqueue(MockResponse().setBody(payload)) }
             val dest = File(tmp(), "same.bin")
-            val dl = FileDownloader(buildHttpClient())
+            val dl = FileDownloader(testHttpClient())
             runSuspend {
                 coroutineScope {
                     (1..8).map {
@@ -145,7 +144,7 @@ class FileDownloaderCorrectnessTest {
     }
 
     @Test fun invalidContentRangeRejected() {
-        val dl = FileDownloader(buildHttpClient())
+        val dl = FileDownloader(testHttpClient())
         assertEquals(null, dl.parseContentRange("bytes 0-999/500"))
     }
 
