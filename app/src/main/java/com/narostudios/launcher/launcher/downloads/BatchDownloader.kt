@@ -57,7 +57,7 @@ class BatchDownloader(
         tasks: List<DownloadTask>,
         mode: ConcurrencyMode = ConcurrencyMode.BALANCED,
         attempts: Int = 3,
-        onProgress: (DownloadStats.Snapshot) -> Unit = {},
+        onProgress: suspend (DownloadStats.Snapshot) -> Unit = {},
     ) {
         if (tasks.isEmpty()) return
         val knownBytes = tasks.mapNotNull { it.expectedSize }.sum()

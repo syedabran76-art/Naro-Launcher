@@ -122,7 +122,7 @@ private fun DownloadRow(d: DownloadEntity, onCancel: () -> Unit, onRetry: () -> 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(d.label.ifBlank { d.id }, style = MaterialTheme.typography.titleMedium, color = colors.text, modifier = Modifier.weight(1f))
                 Tag(
-                    d.state.name,
+                    d.state,
                     when (d.state) {
                         DownloadState.RUNNING -> colors.accent
                         DownloadState.QUEUED -> colors.warning

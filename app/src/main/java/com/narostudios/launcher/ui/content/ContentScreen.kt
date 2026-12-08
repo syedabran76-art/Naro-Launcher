@@ -114,6 +114,7 @@ fun ContentScreen(container: AppContainer) {
     val inst by vm.instance.collectAsState()
     val notice by vm.notice.collectAsState()
     val listing by vm.listing.collectAsState()
+    val pending by vm.pendingDelete.collectAsState()
     val colors = LocalNaroColors.current
     var selected by remember { mutableStateOf<String?>(null) }
 
@@ -122,7 +123,6 @@ fun ContentScreen(container: AppContainer) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { ScreenHeader("Content", "Worlds, packs, and files for the selected instance") }
-        val pending by vm.pendingDelete.collectAsState()
         pending?.let { (instId, sub, name) ->
             item {
                 Banner("Confirm delete", "Delete $name from $sub?", BannerTone.Error) {
