@@ -2,9 +2,13 @@ package com.narostudios.launcher
 
 import com.narostudios.launcher.core.Hashing
 import com.narostudios.launcher.core.NaroException
+import com.narostudios.launcher.network.buildHttpClient
 import com.narostudios.launcher.launcher.downloads.Checksums
 import com.narostudios.launcher.launcher.downloads.DownloadOptions
 import com.narostudios.launcher.launcher.downloads.FileDownloader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -98,13 +102,16 @@ class FileDownloaderResumeTest {
             val dl = FileDownloader(buildHttpClient())
             val sha1 = Hashing.hex(java.security.MessageDigest.getInstance("SHA-1").digest(body.toByteArray()))
             kotlinx.coroutines.runBlocking {
-                val j1 = kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.IO) {
-                    dl.download(server.url("/a").toString(), dest, Checksums(sha1 = sha1), DownloadOptions(attempts = 1))
+                coroutineScope {
+                    val j1 = async(Dispatchers.IO) {
+                        dl.download(server.url("/a").toString(), dest, Checksums(sha1 = sha1), DownloadOptions(attempts = 1))
+                    }
+                    val j2 = async(Dispatchers.IO) {
+                        dl.download(server.url("/b").toString(), dest, Checksums(sha1 = sha1), DownloadOptions(attempts = 1))
+                    }
+                    j1.await()
+                    j2.await()
                 }
-                val j2 = kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.IO) {
-                    dl.download(server.url("/b").toString(), dest, Checksums(sha1 = sha1), DownloadOptions(attempts = 1))
-                }
-                j1.await(); j2.await()
             }
             assertEquals(body, dest.readText())
         }

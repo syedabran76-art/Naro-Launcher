@@ -2,6 +2,7 @@ package com.narostudios.launcher
 
 import com.narostudios.launcher.core.Hashing
 import com.narostudios.launcher.core.NaroException
+import com.narostudios.launcher.network.buildHttpClient
 import com.narostudios.launcher.launcher.downloads.Checksums
 import com.narostudios.launcher.launcher.downloads.DownloadOptions
 import com.narostudios.launcher.launcher.downloads.DownloadStats

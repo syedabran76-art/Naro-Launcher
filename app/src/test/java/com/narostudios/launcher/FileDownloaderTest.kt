@@ -25,7 +25,7 @@ class FileDownloaderTest {
             server.enqueue(MockResponse().setBody(body))
             val dest = File(tmp(), "a/b.bin"); var bytes = 0L
             val sha1 = Hashing.hex(java.security.MessageDigest.getInstance("SHA-1").digest(body.toByteArray()))
-            runSuspend { FileDownloader(buildHttpClient()).download(server.url("/f").toString(), dest, Checksums(sha1 = sha1), DownloadOptions(attempts = 1)) { bytes += it } }
+            runSuspend { FileDownloader(buildHttpClient()).download(server.url("/f").toString(), dest, Checksums(sha1 = sha1), DownloadOptions(attempts = 1), onProgressDelta = { bytes += it }) }
             assertEquals(body, dest.readText()); assertEquals(body.length.toLong(), bytes)
             assertFalse(File(dest.path + ".part").exists())
         }
@@ -36,11 +36,11 @@ class FileDownloaderTest {
             server.enqueue(MockResponse().setBody(body))
             val dest = File(tmp(), "bad.bin"); var bytes = 0L
             try {
-                runSuspend { FileDownloader(buildHttpClient()).download(server.url("/f").toString(), dest, Checksums(sha1 = "0".repeat(40)), DownloadOptions(attempts = 1)) { bytes += it } }
+                runSuspend { FileDownloader(buildHttpClient()).download(server.url("/f").toString(), dest, Checksums(sha1 = "0".repeat(40)), DownloadOptions(attempts = 1), onProgressDelta = { bytes += it }) }
                 fail("expected Integrity")
             } catch (e: NaroException.Integrity) { /* expected */ }
             assertFalse(dest.exists()); assertFalse(File(dest.path + ".part").exists())
-            // Progress reports positive deltas only; no negative rollbacks.
+            assertEquals(0L, bytes) // Failed checksum must roll back reported progress.
         }
     }
 

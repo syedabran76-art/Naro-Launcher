@@ -5,6 +5,7 @@ import com.narostudios.launcher.launcher.downloads.ConcurrencyMode
 import com.narostudios.launcher.launcher.downloads.DownloadTask
 import com.narostudios.launcher.launcher.downloads.FileDownloader
 import com.narostudios.launcher.launcher.downloads.SourceFailover
+import com.narostudios.launcher.network.buildHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
