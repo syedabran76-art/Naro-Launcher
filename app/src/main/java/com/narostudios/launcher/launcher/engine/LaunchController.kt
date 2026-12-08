@@ -5,6 +5,7 @@ import android.content.Intent
 import com.narostudios.launcher.core.BlockReason
 import com.narostudios.launcher.core.LauncherPaths
 import com.narostudios.launcher.core.NaroException
+import com.narostudios.launcher.core.JvmArgs
 import com.narostudios.launcher.core.SafePath
 import com.narostudios.launcher.data.db.AccountDao
 import com.narostudios.launcher.data.db.AccountEntity
@@ -20,6 +21,9 @@ import com.narostudios.launcher.diag.SessionStore
 import com.narostudios.launcher.diag.Stage
 import com.narostudios.launcher.diag.StageStatus
 import com.narostudios.launcher.launcher.accounts.AccountRepository
+import com.narostudios.launcher.data.settings.SettingsStore
+import com.narostudios.launcher.launcher.performance.DeviceProfile
+import kotlinx.coroutines.flow.first
 import com.narostudios.launcher.launcher.performance.PerformanceProfiles
 import com.narostudios.launcher.launcher.runtime.JavaRuntimeManager
 import com.narostudios.launcher.launcher.runtime.RuntimeStatus
@@ -61,6 +65,8 @@ class LaunchController(
     private val runtimes: JavaRuntimeManager,
     private val sessions: SessionStore,
     private val reporter: CrashReporter,
+    private val settings: SettingsStore,
+    private val device: DeviceProfile,
     private val selectedAccount: suspend () -> String?,
 ) {
     private val _state = MutableStateFlow<LaunchState>(LaunchState.Idle)
@@ -147,8 +153,24 @@ class LaunchController(
             val merged0 = try { installer.loadLocal(installed.id) } catch (e: Exception) {
                 throw NaroException.Blocked(BlockReason.NOT_INSTALLED, "Version files are missing; reinstall ${installed.id}")
             }
-            val required = merged0.javaVersion?.majorVersion ?: 8
-            NaroLog.i("Launch", "Version JSON requires Java $required (component ${merged0.javaVersion?.component ?: "n/a"})")
+            val fromMeta = merged0.javaVersion?.majorVersion ?: 8
+            val appSettings = settings.settings.first()
+            val required = when {
+                !appSettings.autoSelectRuntime && appSettings.preferredJavaMajor in setOf(8, 17, 21) -> {
+                    val pref = appSettings.preferredJavaMajor
+                    when {
+                        pref < fromMeta -> {
+                            NaroLog.w("Launch", "Preferred Java $pref is below version requirement $fromMeta; using $fromMeta")
+                            fromMeta
+                        }
+                        // Only exact known majors; do not assume arbitrary higher majors are safe on mobile.
+                        pref !in setOf(8, 17, 21) -> fromMeta
+                        else -> pref
+                    }
+                }
+                else -> fromMeta
+            }
+            NaroLog.i("Launch", "Version JSON requires Java $fromMeta (component ${merged0.javaVersion?.component ?: "n/a"}); selected $required")
             when (val s = runtimes.status(required)) {
                 is RuntimeStatus.Unavailable -> throw NaroException.Blocked(BlockReason.NO_JAVA_RUNTIME,
                     "This game needs Java $required, which is not bundled in this build (bundled: ${runtimes.bundled.joinToString()}).")
@@ -181,17 +203,35 @@ class LaunchController(
             val jar = paths.versionJar(installed.baseVersion)
             val classpath = libs.map { SafePath.resolve(paths.librariesDir, it.path).absolutePath } + jar.absolutePath
             val natives = File(paths.versionDir(installed.id), "natives")
+            val appSettings = settings.settings.first()
+            val ram = when {
+                inst.ramMb > 0 -> inst.ramMb
+                appSettings.globalRamMb > 0 -> appSettings.globalRamMb
+                else -> PerformanceProfiles.recommendedRamMb(device)
+            }
+            val globalParsed = JvmArgs.parseDetailed(appSettings.extraJvmArgs)
+            val instParsed = JvmArgs.parseDetailed(inst.extraJvmArgs)
+            globalParsed.error?.let { throw NaroException.Unsupported("Invalid global JVM args: $it") }
+            instParsed.error?.let { throw NaroException.Unsupported("Invalid instance JVM args: $it") }
+            val globalJvm = globalParsed.args
+            val instJvm = instParsed.args
+            JvmArgs.validate(globalJvm + instJvm)?.let { throw NaroException.Unsupported("Invalid JVM args: $it") }
+            val resW = appSettings.gameResolutionWidth.takeIf { it > 0 }
+            val resH = appSettings.gameResolutionHeight.takeIf { it > 0 }
             val ctx = LaunchContext(
                 playerName = session.name, uuid = session.uuid, accessToken = session.accessToken, userType = session.userType,
                 versionName = installed.id, versionType = merged.type, gameDir = gameDir.absolutePath,
                 assetsDir = paths.assetsDir.absolutePath, assetsIndexName = merged.assetIndex?.id ?: merged.assets.orEmpty(),
                 nativesDir = natives.absolutePath, librariesDir = paths.librariesDir.absolutePath, classpath = classpath,
-                xmxMb = inst.ramMb, xmsMb = minOf(512, inst.ramMb),
-                extraJvmArgs = PerformanceProfiles.jvmArgs(javaMajor) + inst.extraJvmArgs.split(' ').filter { it.isNotBlank() },
+                xmxMb = ram, xmsMb = minOf(512, ram),
+                extraJvmArgs = PerformanceProfiles.jvmArgs(javaMajor) + globalJvm + instJvm,
+                width = resW, height = resH,
             )
-            val p = LaunchPlanBuilder.build(merged, ctx)
+            val built = LaunchPlanBuilder.build(merged, ctx)
+            // Use the runtime major actually selected/unpacked, not only the version metadata default.
+            val p = if (built.javaMajor == javaMajor) built else built.copy(javaMajor = javaMajor)
             if (p.unresolvedVariables.isNotEmpty()) throw NaroException.Unsupported("Unresolved launch variables: ${p.unresolvedVariables.joinToString()}")
-            NaroLog.i("Launch", "Resolved ${libs.size} libraries; main class ${p.mainClass}; assets index '${ctx.assetsIndexName}'")
+            NaroLog.i("Launch", "Resolved ${libs.size} libraries; main class ${p.mainClass}; Java $javaMajor; assets index '${ctx.assetsIndexName}'")
             p to libs.size
         }
 

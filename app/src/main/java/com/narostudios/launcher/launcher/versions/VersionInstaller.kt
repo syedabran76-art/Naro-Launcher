@@ -6,16 +6,14 @@ import com.narostudios.launcher.core.SafePath
 import com.narostudios.launcher.data.db.InstalledVersionEntity
 import com.narostudios.launcher.data.db.VersionDao
 import com.narostudios.launcher.launcher.downloads.Checksums
+import com.narostudios.launcher.launcher.downloads.DownloadOptions
+import com.narostudios.launcher.launcher.downloads.BatchDownloader
+import com.narostudios.launcher.launcher.downloads.ConcurrencyMode
+import com.narostudios.launcher.launcher.downloads.DownloadTask
 import com.narostudios.launcher.launcher.downloads.FileDownloader
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.atomic.AtomicLong
 
 fun interface InstallProgress { suspend fun report(done: Long, total: Long, stage: String) }
 
@@ -27,7 +25,7 @@ class VersionInstaller(
 ) {
     private val resourcesBase = "https://resources.download.minecraft.net"
 
-    suspend fun installVanilla(versionId: String, progress: InstallProgress): InstalledVersionEntity {
+    suspend fun installVanilla(versionId: String, progress: InstallProgress, workers: Int = 4, attempts: Int = 3): InstalledVersionEntity {
         progress.report(0, 0, "Reading version manifest")
         val entry = repo.manifest().manifest.versions.firstOrNull { it.id == versionId }
             ?: throw NaroException.Unsupported("Minecraft $versionId is not in Mojang's manifest")
@@ -38,21 +36,21 @@ class VersionInstaller(
                 throw NaroException.Integrity("Version JSON for $versionId failed its checksum")
         }
         writeVersionJson(versionId, raw)
-        installFiles(json, jarOwner = versionId, progress = progress)
+        installFiles(json, jarOwner = versionId, progress = progress, workers = workers, attempts = attempts)
         val installed = InstalledVersionEntity(versionId, versionId, "vanilla", null, javaMajor = json.javaVersion?.majorVersion ?: 8)
         versionDao.upsert(installed)
         return installed
     }
 
-    suspend fun installLoader(type: LoaderType, mcVersion: String, loaderVersion: String, progress: InstallProgress): InstalledVersionEntity {
-        if (versionDao.get(mcVersion) == null) installVanilla(mcVersion, progress)
+    suspend fun installLoader(type: LoaderType, mcVersion: String, loaderVersion: String, progress: InstallProgress, workers: Int = 4, attempts: Int = 3): InstalledVersionEntity {
+        if (versionDao.get(mcVersion) == null) installVanilla(mcVersion, progress, workers, attempts)
         progress.report(0, 0, "Fetching ${type.displayName} profile")
         val (raw, profile) = repo.loaderProfile(type, mcVersion, loaderVersion)
         val profileId = profile.id
         writeVersionJson(profileId, raw)
         val parent = loadLocal(mcVersion)
         val merged = VersionMerger.merge(parent, profile)
-        installFiles(merged, jarOwner = mcVersion, progress = progress)
+        installFiles(merged, jarOwner = mcVersion, progress = progress, workers = workers, attempts = attempts)
         val installed = InstalledVersionEntity(profileId, mcVersion, type.id, loaderVersion, javaMajor = merged.javaVersion?.majorVersion ?: 8)
         versionDao.upsert(installed)
         return installed
@@ -75,50 +73,72 @@ class VersionInstaller(
         val f = paths.versionJson(id); f.parentFile?.mkdirs(); f.writeText(raw)
     }
 
-    private suspend fun installFiles(version: VersionJson, jarOwner: String, progress: InstallProgress) {
+    private suspend fun installFiles(version: VersionJson, jarOwner: String, progress: InstallProgress, workers: Int = 4, attempts: Int = 3) {
         val clientDl = version.downloads?.client
         val libs = LibrarySelector.select(version, RuleEnvironment())
         val assetRef = version.assetIndex ?: throw NaroException.Unsupported("Version has no asset index")
 
         progress.report(0, 0, "Fetching asset index")
         val indexFile = File(paths.assetsDir, "indexes/${SafePath.fileName(assetRef.id)}.json")
-        downloader.download(assetRef.url, indexFile, Checksums(sha1 = assetRef.sha1))
+        downloader.download(assetRef.url, indexFile, Checksums(sha1 = assetRef.sha1), DownloadOptions(attempts = attempts, expectedSize = assetRef.size.takeIf { it > 0 }))
         val index = NaroJson.decodeFromString(AssetIndex.serializer(), withContext(Dispatchers.IO) { indexFile.readText() })
         if (index.virtual || index.map_to_resources)
             throw NaroException.Unsupported("This version uses legacy virtual assets, which are not supported yet")
 
-        val total = (clientDl?.size ?: 0) + libs.sumOf { it.size } + index.objects.values.sumOf { it.size }
-        val done = AtomicLong(0)
-        val onBytes: (Long) -> Unit = { done.addAndGet(it) }
-        val sem = Semaphore(8)
-
-        suspend fun report(stage: String) = progress.report(done.get(), total, stage)
-        report("Downloading game")
-
-        coroutineScope {
-            val jobs = mutableListOf<kotlinx.coroutines.Deferred<Unit>>()
-            if (clientDl != null) jobs += async {
-                sem.withPermit { downloader.download(clientDl.url, paths.versionJar(jarOwner), Checksums(sha1 = clientDl.sha1), onBytes) }
-            }
-            for (lib in libs) jobs += async {
-                sem.withPermit {
-                    val dest = SafePath.resolve(paths.librariesDir, lib.path)
-                    downloader.download(lib.url, dest, Checksums(sha1 = lib.sha1), onBytes)
-                }
-            }
-            for ((_, obj) in index.objects) jobs += async {
-                sem.withPermit {
-                    val prefix = obj.hash.take(2)
-                    val dest = SafePath.resolve(paths.assetsDir, "objects/$prefix/${obj.hash}")
-                    downloader.download("$resourcesBase/$prefix/${obj.hash}", dest, Checksums(sha1 = obj.hash), onBytes)
-                }
-            }
-            // Progress pump: reports aggregate bytes while workers run.
-            val pump = async {
-                while (true) { kotlinx.coroutines.delay(300); report("Downloading game") }
-            }
-            try { jobs.awaitAll() } finally { pump.cancel() }
+        val tasks = ArrayList<DownloadTask>()
+        if (clientDl != null) {
+            tasks += DownloadTask(
+                id = "client:$jarOwner",
+                urls = listOf(clientDl.url),
+                dest = paths.versionJar(jarOwner),
+                checksums = Checksums(sha1 = clientDl.sha1),
+                expectedSize = clientDl.size.takeIf { it > 0 },
+            )
         }
-        progress.report(total, total, "Verifying")
+        for (lib in libs) {
+            tasks += DownloadTask(
+                id = "lib:${lib.path}",
+                urls = listOf(lib.url),
+                dest = SafePath.resolve(paths.librariesDir, lib.path),
+                checksums = Checksums(sha1 = lib.sha1),
+                expectedSize = lib.size.takeIf { it > 0 },
+            )
+        }
+        for ((_, obj) in index.objects) {
+            val prefix = obj.hash.take(2)
+            val url = "$resourcesBase/$prefix/${obj.hash}"
+            tasks += DownloadTask(
+                id = "asset:${obj.hash}",
+                urls = listOf(url),
+                dest = SafePath.resolve(paths.assetsDir, "objects/$prefix/${obj.hash}"),
+                checksums = Checksums(sha1 = obj.hash),
+                expectedSize = obj.size.takeIf { it > 0 },
+            )
+        }
+
+        val mode = when {
+            workers <= 0 -> ConcurrencyMode.AUTO
+            workers <= 2 -> ConcurrencyMode.LOW
+            workers <= 4 -> ConcurrencyMode.BALANCED
+            workers <= 8 -> ConcurrencyMode.HIGH
+            else -> ConcurrencyMode.MAXIMUM
+        }
+        val batch = BatchDownloader(downloader)
+        batch.downloadAll(tasks, mode = mode, attempts = attempts) { snap ->
+            val stage = if (snap.indeterminate) {
+                "Downloading ${snap.filesDone}/${snap.filesTotal} files · ${snap.formatSpeed()}"
+            } else {
+                "Downloading ${snap.filesDone}/${snap.filesTotal} · ${snap.formatSpeed()}"
+            }
+            val total = if (snap.indeterminate) 0L else maxOf(snap.totalBytes, 1L)
+            val done = if (snap.indeterminate) snap.doneBytes else snap.doneBytes.coerceIn(0, total)
+            progress.report(done, total, stage)
+        }
+        val finalSnap = batch.stats.snapshot()
+        progress.report(
+            if (finalSnap.totalBytes > 0) finalSnap.totalBytes else finalSnap.doneBytes,
+            if (finalSnap.totalBytes > 0) finalSnap.totalBytes else finalSnap.doneBytes,
+            "Verifying",
+        )
     }
 }
