@@ -33,3 +33,31 @@ Caveat: those tests ran in a *harness*, with hand-written stubs for `org.junit` 
 ## Diagnostics upgrade (this change set)
 Run in the stub harness (not Gradle): 27 tests (log format/redaction/rotation/NaroLog, stage tracker, crash analyzer/report, diagnostics runner, backup) + 22 (libraries incl. the text2speech regression, launch plan, engine argv, Java selection) + 20 (offline identity, skins, performance, mod resolver, compat) = **69 passed, 0 failed**. One real bug (Xbox identity token slipping through the redactor) was found and fixed by these tests.
 Written but not run anywhere: `SessionStoreTest`, the download-cancellation test, every new Compose screen, `CrashReporter` (exit info, logcat, GL probe), `GameActivity` result screen, FileProvider sharing, install validation, backups UI, profile rename/delete dialogs.
+
+## NARO Launcher 2.0 upgrade (source)
+
+Implemented in tree (not all executed on device):
+
+- Landscape-first navigation rail + compact bottom bar
+- Destinations: Home, Versions, Downloads, Mods, Content, Accounts, Style, Settings, Logs
+- Expanded SettingsStore (theme, density, concurrency, notifications, retries, runtime prefs)
+- Theme: dark / light / system with LocalNaroColors
+- FileDownloader HTTP Range resume
+- VersionInstaller configurable maxWorkers
+- NotificationHelper + MainActivity POST_NOTIFICATIONS request (Android 13+)
+- Accounts and Content screens
+- Original vector logo drawable (`ic_naro_logo`)
+- ICU-safe LaunchPlan regex preserved
+- Unit tests for settings defaults, regex, download resume
+
+Still requiring physical device / CI validation: native FCL build, real Minecraft launch, notification UX on OEM skins, SAF external directory path mapping for the engine.
+
+## Correction pass (download engine, notifications, settings wiring)
+
+- FileDownloader: validated Content-Range on 206, 200 restart, 416 handling, expected size, path mutex, exponential backoff, DownloadOptions(attempts, expectedSize); no negative progress deltas.
+- VersionInstaller: workers/attempts are per-call parameters (no shared mutable maxWorkers).
+- InstallWorker: reads settings per job; drives NotificationHelper progress/completion/cancel; unique foreground notification ids.
+- LaunchController: RAM from instance/global/auto; global+instance JVM args; resolution from settings; preferred Java major when auto off.
+- ContentScreen: list/delete files under instance folders with SafePath checks.
+- NaroNavBar: all destinations reachable via horizontal scroll on narrow screens.
+- Tests: Content-Range parse, HTTP 200 after Range, HTTP 416, resume Range header.

@@ -7,6 +7,7 @@ import com.narostudios.launcher.core.SafePath
 import com.narostudios.launcher.data.db.InstalledModEntity
 import com.narostudios.launcher.data.db.ModDao
 import com.narostudios.launcher.launcher.downloads.Checksums
+import com.narostudios.launcher.launcher.downloads.DownloadOptions
 import com.narostudios.launcher.launcher.downloads.FileDownloader
 import com.narostudios.launcher.launcher.versions.NaroJson
 import com.narostudios.launcher.network.await
@@ -85,7 +86,7 @@ class ModManager(
             for (p in plan) {
                 val name = SafePath.fileName(p.file.filename)
                 val dest = SafePath.resolve(dir, name)
-                downloader.download(p.file.url, dest, Checksums(sha512 = p.file.hashes.sha512, sha1 = p.file.hashes.sha1.takeIf { p.file.hashes.sha512 == null }))
+                downloader.download(p.file.url, dest, Checksums(sha512 = p.file.hashes.sha512, sha1 = p.file.hashes.sha1.takeIf { p.file.hashes.sha512 == null }), DownloadOptions(expectedSize = p.file.size.takeIf { it > 0 }))
                 written += dest
                 val meta = runCatching { repo.project(p.projectId) }.getOrNull()
                 val sha = withContext(Dispatchers.IO) { Hashing.sha512(dest) }

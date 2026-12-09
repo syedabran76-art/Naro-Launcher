@@ -28,6 +28,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.narostudios.launcher.AppContainer
 import com.narostudios.launcher.BuildConfig
+import com.narostudios.launcher.data.settings.DownloadConcurrency
+import com.narostudios.launcher.data.settings.ThemeMode
+import com.narostudios.launcher.data.settings.UiDensity
 import com.narostudios.launcher.data.db.InstanceEntity
 import com.narostudios.launcher.launcher.engine.BackendStatus
 import com.narostudios.launcher.launcher.engine.FclBackend
@@ -45,6 +48,7 @@ import com.narostudios.launcher.ui.components.ScreenHeader
 import com.narostudios.launcher.ui.components.SectionLabel
 import com.narostudios.launcher.ui.components.Tag
 import com.narostudios.launcher.ui.naroViewModel
+import com.narostudios.launcher.ui.theme.LocalNaroColors
 import com.narostudios.launcher.ui.theme.Naro
 import com.narostudios.launcher.ui.userMessage
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +69,22 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     val backend = FclBackend.status(c.app)
 
     fun setWifi(v: Boolean) = viewModelScope.launch { c.settings.setWifiOnly(v) }
+    fun setTheme(m: ThemeMode) = viewModelScope.launch { c.settings.setThemeMode(m) }
+    fun setDensity(d: UiDensity) = viewModelScope.launch { c.settings.setUiDensity(d) }
+    fun setConcurrency(cny: DownloadConcurrency) = viewModelScope.launch { c.settings.setDownloadConcurrency(cny) }
+    fun setNotifications(v: Boolean) = viewModelScope.launch { c.settings.setNotificationsEnabled(v) }
+    fun setConfirmDelete(v: Boolean) = viewModelScope.launch { c.settings.setConfirmDeleteInstall(v) }
+    fun setAutoRuntime(v: Boolean) = viewModelScope.launch { c.settings.setAutoSelectRuntime(v) }
+    fun setReduceMotion(v: Boolean) = viewModelScope.launch { c.settings.setReduceMotion(v) }
+    fun setRetries(v: Int) = viewModelScope.launch { c.settings.setDownloadRetries(v) }
+    fun setExtraJvm(v: String) = viewModelScope.launch { c.settings.setExtraJvmArgs(v) }
+    fun setPreferredJava(v: Int) = viewModelScope.launch { c.settings.setPreferredJavaMajor(v) }
+    fun setResolution(w: Int, h: Int) = viewModelScope.launch {
+        val ww = w.coerceIn(0, 7680); val hh = h.coerceIn(0, 4320)
+        if (ww == 0 && hh == 0) c.settings.setGameResolution(0, 0)
+        else if (ww < 320 || hh < 240) notice.value = BannerTone.Error to "Resolution too small (min 320×240), or set both to 0 for default."
+        else c.settings.setGameResolution(ww, hh)
+    }
     fun dismiss() { notice.value = null }
 
     fun setRam(inst: InstanceEntity, mb: Int) = viewModelScope.launch {
@@ -118,11 +138,53 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
     val notice by vm.notice.collectAsState()
     val busy by vm.runtimeBusy.collectAsState()
     val device = vm.device
+    val colors = LocalNaroColors.current
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Tuning", "Settings") }
         notice?.let { (tone, msg) -> item { Banner(if (tone == BannerTone.Error) "Something went wrong" else "Done", msg, tone) { NaroButton("OK", vm::dismiss, kind = ButtonKind.Quiet) } } }
 
+        item { SectionLabel("Appearance") }
+        item {
+            Panel(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Theme", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemeMode.entries.forEach { m ->
+                            NaroButton(m.label, onClick = { vm.setTheme(m) }, kind = if (settings.themeMode == m) ButtonKind.Primary else ButtonKind.Quiet)
+                        }
+                    }
+                    Text("Density", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UiDensity.entries.forEach { d ->
+                            NaroButton(d.label, onClick = { vm.setDensity(d) }, kind = if (settings.uiDensity == d) ButtonKind.Primary else ButtonKind.Quiet)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Reduce motion", modifier = Modifier.weight(1f))
+                        Switch(settings.reduceMotion, vm::setReduceMotion)
+                    }
+                }
+            }
+        }
+        item { SectionLabel("Notifications") }
+        item {
+            Panel(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Download notifications", style = MaterialTheme.typography.titleMedium)
+                            Text("Progress and completion alerts. Denied permission disables optional alerts. Foreground installs may still show a required system notification. Re-enable here then restart the app to be prompted again on Android 13+.", style = MaterialTheme.typography.bodyMedium, color = Naro.PaperDim)
+                        }
+                        Switch(settings.notificationsEnabled, vm::setNotifications)
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Confirm before deleting installs", modifier = Modifier.weight(1f))
+                        Switch(settings.confirmDeleteInstall, vm::setConfirmDelete)
+                    }
+                }
+            }
+        }
         item { SectionLabel("Diagnostics") }
         item {
             Panel(Modifier.fillMaxWidth()) {
@@ -168,6 +230,37 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
         }
         item { Text("Find these in the Mods tab. Compatibility is checked against your instance's version and loader.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium) }
 
+        item { SectionLabel("Game launch") }
+        item {
+            Panel(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Extra JVM arguments (global)", style = MaterialTheme.typography.titleMedium)
+                    Text("Appended after performance flags. Dangerous flags can prevent launch.", style = MaterialTheme.typography.bodyMedium, color = Naro.PaperDim)
+                    var jvm by remember { mutableStateOf(settings.extraJvmArgs) }
+                    androidx.compose.material3.OutlinedTextField(value = jvm, onValueChange = { jvm = it.take(512) }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("JVM args") })
+                    NaroButton("Save JVM args", onClick = { vm.setExtraJvm(jvm) }, kind = ButtonKind.Quiet)
+                    Text("Preferred Java major when automatic is off: 8, 17, or 21.", style = MaterialTheme.typography.bodyMedium, color = Naro.PaperDim)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0, 8, 17, 21).forEach { major ->
+                            val label = if (major == 0) "Auto" else "Java $major"
+                            NaroButton(label, onClick = { vm.setPreferredJava(major) }, kind = if (settings.preferredJavaMajor == major) ButtonKind.Primary else ButtonKind.Quiet)
+                        }
+                    }
+                    Text("Game resolution (0×0 = engine default)", style = MaterialTheme.typography.titleMedium)
+                    var resW by remember { mutableStateOf(if (settings.gameResolutionWidth == 0) "" else settings.gameResolutionWidth.toString()) }
+                    var resH by remember { mutableStateOf(if (settings.gameResolutionHeight == 0) "" else settings.gameResolutionHeight.toString()) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.OutlinedTextField(value = resW, onValueChange = { resW = it.filter { ch -> ch.isDigit() }.take(5) }, label = { Text("Width") }, modifier = Modifier.weight(1f), singleLine = true)
+                        androidx.compose.material3.OutlinedTextField(value = resH, onValueChange = { resH = it.filter { ch -> ch.isDigit() }.take(5) }, label = { Text("Height") }, modifier = Modifier.weight(1f), singleLine = true)
+                    }
+                    NaroButton("Apply resolution", onClick = {
+                        val w = resW.toIntOrNull() ?: 0
+                        val h = resH.toIntOrNull() ?: 0
+                        vm.setResolution(w, h)
+                    }, kind = ButtonKind.Quiet)
+                }
+            }
+        }
         item { SectionLabel("Game management") }
         val gi = inst
         if (gi == null) item { Text("Install a version to manage its worlds and settings.", color = Naro.PaperDim) }
@@ -175,16 +268,48 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
 
         item { SectionLabel("Downloads") }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Wi‑Fi only", color = Naro.Paper, style = MaterialTheme.typography.titleMedium)
-                    Text("Installs wait for an unmetered network.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
+            Panel(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Wi‑Fi only", color = Naro.Paper, style = MaterialTheme.typography.titleMedium)
+                            Text("Installs wait for an unmetered network.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Switch(settings.wifiOnlyDownloads, vm::setWifi)
+                    }
+                    Text("Download concurrency", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DownloadConcurrency.entries.forEach { cny ->
+                            NaroButton(cny.label, onClick = { vm.setConcurrency(cny) }, kind = if (settings.downloadConcurrency == cny) ButtonKind.Primary else ButtonKind.Quiet)
+                        }
+                    }
+                    Text(
+                        "Workers: ${if (settings.downloadConcurrency == DownloadConcurrency.AUTO) "auto (2–16)" else settings.downloadConcurrency.workers}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Naro.PaperDim,
+                    )
+                    Text("Download retries: ${settings.downloadRetries}", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 2, 3, 5, 8).forEach { n ->
+                            NaroButton("$n", onClick = { vm.setRetries(n) }, kind = if (settings.downloadRetries == n) ButtonKind.Primary else ButtonKind.Quiet)
+                        }
+                    }
                 }
-                Switch(settings.wifiOnlyDownloads, vm::setWifi)
             }
         }
 
         item { SectionLabel("Java runtimes") }
+        item {
+            Panel(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Automatic runtime selection", style = MaterialTheme.typography.titleMedium)
+                        Text("Pick Java major from the version metadata when possible.", style = MaterialTheme.typography.bodyMedium, color = Naro.PaperDim)
+                    }
+                    Switch(settings.autoSelectRuntime, vm::setAutoRuntime)
+                }
+            }
+        }
         items(listOf(8, 17, 21), key = { it }) { major ->
             val status = vm.runtimeStatus(major)
             Panel(Modifier.fillMaxWidth()) {

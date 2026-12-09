@@ -167,6 +167,7 @@ class AppContainer(val app: Application) {
 
     val launchController = LaunchController(
         app, paths, db.instances(), db.versions(), db.accounts(), accounts, versionInstaller, runtimeManager,
-        sessions, crashReporter, selectedAccount = { settings.settings.first().selectedAccountUuid },
+        sessions, crashReporter, settings, device,
+        selectedAccount = { settings.settings.first().selectedAccountUuid },
     )
 }

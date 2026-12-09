@@ -77,6 +77,19 @@ class FclEngine(private val context: Context) {
         }
         val javaHome = runtime.javaHome(javaMajor)
         listener.onEngineLog("INFO", "Using Java $javaMajor at $javaHome; native libs at $nativeDir; abi=${Build.SUPPORTED_ABIS.joinToString()}")
+        // Fix +x and refuse to call JLI if bin/java is missing/non-executable (device log: "trying to exec …/bin/java").
+        val javaProblem = runtime.validateJavaHome(javaMajor)
+        if (javaProblem != null) {
+            listener.onEngineLog("ERROR", javaProblem)
+            listener.onStage(EngineStage.INIT_FCL, StageState.FAILED, javaProblem)
+            listener.onExit(-1, javaProblem)
+            return
+        }
+        val javaBin = runtime.resolveJavaBinary(javaHome)
+        listener.onEngineLog(
+            "INFO",
+            "Java launcher ok: ${javaBin?.absolutePath} size=${javaBin?.length()} exec=${javaBin?.canExecute()}",
+        )
         req.logFile.parentFile?.mkdirs()
 
         listener.onStage(EngineStage.INIT_FCL, StageState.STARTED, "Loading native bridge (libpojavexec)")

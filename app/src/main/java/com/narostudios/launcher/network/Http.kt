@@ -19,8 +19,14 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 const val USER_AGENT = "NaroStudios/naro-launcher/0.1.0 (github.com/naro-studios/naro-launcher)"
 
 fun buildHttpClient(): OkHttpClient = OkHttpClient.Builder()
+    .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
+    .dispatcher(okhttp3.Dispatcher().apply {
+        // Align with Maximum concurrency (12) and hard max (16); Mojang hosts are few.
+        maxRequests = 64
+        maxRequestsPerHost = 16
+    })
     .connectTimeout(15, TimeUnit.SECONDS)
-    .readTimeout(30, TimeUnit.SECONDS)
+    .readTimeout(60, TimeUnit.SECONDS)
     .callTimeout(0, TimeUnit.SECONDS)
     .addInterceptor { chain ->
         chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build())

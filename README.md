@@ -38,5 +38,5 @@ CI: `.github/workflows/android.yml` runs tests, lint and `assembleDebug` and upl
 ## Layout
 `core/` paths, hashing, safe paths, errors · `data/` Room, DataStore, Keystore · `network/` HTTP · `launcher/{versions,downloads,runtime,accounts,customization,mods,performance,engine}` domain logic · `ui/` Compose screens. Dependency wiring is a plain `AppContainer` (no DI framework). See `docs/ARCHITECTURE.md`.
 
-## Design
-Green-black ink surfaces, warm paper text, a single ember accent, cut-corner panels, monospace for versions and sizes, segmented progress strips. System fonts only. Dark theme only for now; no light theme or dynamic colour.
+## Design (2.0)
+Landscape-first navigation rail, dark/light/system themes, Downloads and Accounts destinations, configurable download concurrency. Green-black ink surfaces, warm paper text, a single ember accent, cut-corner panels, monospace for versions and sizes, segmented progress strips. System fonts only. Dark theme only for now; no light theme or dynamic colour.

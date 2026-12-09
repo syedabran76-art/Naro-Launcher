@@ -71,7 +71,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun HomeScreen(container: AppContainer, onGoVersions: () -> Unit, onGoProfiles: () -> Unit, onOpenSession: (String) -> Unit = {}) {
+fun HomeScreen(container: AppContainer, onGoVersions: () -> Unit, onGoProfiles: () -> Unit, onGoDownloads: () -> Unit = {}, onOpenSession: (String) -> Unit = {}) {
     val vm = naroViewModel(container) { HomeViewModel(it) }
     val ui by vm.ui.collectAsState()
     val active = ui.downloads.filter { it.state == DownloadState.RUNNING || it.state == DownloadState.QUEUED || it.state == DownloadState.FAILED }
