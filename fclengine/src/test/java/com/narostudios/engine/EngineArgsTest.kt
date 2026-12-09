@@ -20,7 +20,7 @@ class EngineArgsTest {
 
     @Test fun startsWithJavaBinaryAndEndsWithWrapperMainClassAndGameArgs() {
         val a = args()
-        assertEquals("/jre21/bin/java", a.first())
+        assertEquals("java", a.first())
         assertEquals(listOf("mio.Wrapper", "net.minecraft.client.main.Main", "--username", "Alex"), a.takeLast(4))
     }
 

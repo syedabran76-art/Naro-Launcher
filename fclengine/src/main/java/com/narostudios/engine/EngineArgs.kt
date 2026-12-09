@@ -56,7 +56,11 @@ object EngineArgs {
         val pkg = req.mainClass.substringBeforeLast('.', "")
         val exports = if (req.javaMajor > 8 && pkg.isNotEmpty()) listOf("--add-exports", "$pkg/$pkg=ALL-UNNAMED") else emptyList()
 
-        return listOf("${javaHome.absolutePath}/bin/java") + fixed + passthrough + listOf("-cp", cp) + exports +
+        // argv[0] is the program name only (Pojav/Amethyst/FCL pattern).
+        // An absolute path under app_runtime triggers JLI ExecJRE → execve, which
+        // Android 10+ rejects for files in the writable app data directory (W^X).
+        // JAVA_HOME + PATH select the runtime; libjli is already dlopen'd in-process.
+        return listOf("java") + fixed + passthrough + listOf("-cp", cp) + exports +
             listOf(WRAPPER_MAIN, req.mainClass) + req.gameArgs
     }
 }
