@@ -96,13 +96,7 @@ class BatchDownloader(
                             while (isActive) {
                                 // Scale-down: if over target, exit idle (don't take new work).
                                 if (reservedSlots.get() > targetWorkers.get()) break
-                                val task = queue.tryReceive().getOrNull()
-                                if (task == null) {
-                                    if (queue.isClosedForReceive) break
-                                    delay(15)
-                                    if (reservedSlots.get() > targetWorkers.get()) break
-                                    continue
-                                }
+                                val task = queue.receiveCatching().getOrNull() ?: break
                                 stats.onFileStarted()
                                 val body = bodyTransfers.incrementAndGet()
                                 peakBodyTransfers.updateAndGet { maxOf(it, body) }

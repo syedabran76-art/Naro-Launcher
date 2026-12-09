@@ -82,10 +82,16 @@ class FileDownloaderTest {
             val half = full.substring(0, full.length / 2)
             val rest = full.substring(full.length / 2)
             // First response: full body for initial partial write simulation is done offline
-            server.enqueue(MockResponse().setResponseCode(206).setBody(rest).addHeader("Content-Range", "bytes ${half.length}-${full.length - 1}/${full.length}"))
+            val url = server.url("/f").toString()
+            server.enqueue(
+                MockResponse().setResponseCode(206).setBody(rest)
+                    .addHeader("Content-Range", "bytes ${half.length}-${full.length - 1}/${full.length}")
+                    .addHeader("ETag", "\"resume-v1\"")
+            )
             val dest = File(tmp(), "resume.bin")
             val part = File(dest.path + ".part").apply { writeText(half) }
-            runSuspend { FileDownloader(testHttpClient()).download(server.url("/f").toString(), dest, options = DownloadOptions(attempts = 1)) }
+            File(dest.path + ".part.meta").writeText("url:$url\netag:\"resume-v1\"\n")
+            runSuspend { FileDownloader(testHttpClient()).download(url, dest, options = DownloadOptions(attempts = 1)) }
             assertEquals(full, dest.readText())
             assertFalse(part.exists())
             val req = (server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS) ?: error("MockWebServer did not receive request within 5 seconds"))
