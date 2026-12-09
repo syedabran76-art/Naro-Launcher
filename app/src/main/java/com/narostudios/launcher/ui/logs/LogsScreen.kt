@@ -98,18 +98,24 @@ class LogsViewModel(private val c: AppContainer, initialSession: String?) : View
     private var lastStamp = ""
 
     init {
-        refreshSessions()
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
+            refreshSessionsBlocking()
             val latest = sessions.value.firstOrNull()
             source.value = when {
-                initialSession != null -> sessions.value.firstOrNull { it.id == initialSession }?.let { LogSource.Session(it.id, describe(it)) } ?: LogSource.LauncherUi
+                initialSession != null ->
+                    sessions.value.firstOrNull { it.id == initialSession }
+                        ?.let { LogSource.Session(it.id, describe(it)) }
+                        ?: LogSource.LauncherUi
                 latest != null -> LogSource.Session(latest.id, describe(latest))
                 else -> LogSource.LauncherUi
             }
-            reload(force = true)
+            reloadBlocking(force = true)
             while (isActive) {
-                delay(1000)
-                if (!paused.value) { refreshSessions(); reload(force = false) }
+                delay(2_000)
+                if (!paused.value) {
+                    refreshSessionsBlocking()
+                    reloadBlocking(force = false)
+                }
             }
         }
     }
@@ -125,7 +131,13 @@ class LogsViewModel(private val c: AppContainer, initialSession: String?) : View
         l.firstOrNull { it.id == id }?.let { choose(LogSource.Session(it.id, describe(it))) }
     }
 
-    fun refreshSessions() { viewModelScope.launch { sessions.value = withContext(Dispatchers.IO) { c.sessions.list() } } }
+    fun refreshSessions() {
+        viewModelScope.launch(Dispatchers.IO) { refreshSessionsBlocking() }
+    }
+
+    private fun refreshSessionsBlocking() {
+        sessions.value = try { c.sessions.list() } catch (_: Exception) { emptyList() }
+    }
 
     private fun files(src: LogSource): List<File> = when (src) {
         is LogSource.Session -> listOf(c.sessions.sessionLog(src.id))
@@ -133,16 +145,25 @@ class LogsViewModel(private val c: AppContainer, initialSession: String?) : View
         LogSource.GameProcess -> (1..3).reversed().map { File(c.logsDir, "launcher-game.$it.log") } + File(c.logsDir, "launcher-game.log")
     }
 
-    /** Only re-reads when file sizes changed, so an idle screen costs nothing. */
-    suspend fun reload(force: Boolean) {
+    /** File metadata and log reads are performed on IO. */
+    private fun reloadBlocking(force: Boolean) {
         val src = source.value
-        val stamp = files(src).joinToString { "${it.name}:${it.length()}:${it.lastModified()}" }
+        val stamp = buildString {
+            for (f in files(src)) {
+                val len = try { if (f.isFile) f.length() else -1L } catch (_: Exception) { -1L }
+                val mod = try { if (f.isFile) f.lastModified() else 0L } catch (_: Exception) { 0L }
+                append(f.name).append(':').append(len).append(':').append(mod).append('|')
+            }
+        }
         if (!force && stamp == lastStamp) return
         lastStamp = stamp
-        entries.value = withContext(Dispatchers.IO) { LogReader.read(files(src)) }
+        entries.value = try { LogReader.read(files(src)) } catch (_: Exception) { emptyList() }
     }
 
-    fun choose(src: LogSource) { source.value = src; selected.value = emptySet(); component.value = null; visibleLimit.value = 500; viewModelScope.launch { reload(true) } }
+    suspend fun reload(force: Boolean) =
+        withContext(Dispatchers.IO) { reloadBlocking(force) }
+
+    fun choose(src: LogSource) { source.value = src; selected.value = emptySet(); component.value = null; visibleLimit.value = 500; viewModelScope.launch(Dispatchers.IO) { reloadBlocking(true) } }
 
     fun filtered(): List<LogEntry> {
         val q = query.value.trim()
