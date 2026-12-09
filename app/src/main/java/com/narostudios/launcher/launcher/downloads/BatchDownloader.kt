@@ -71,6 +71,7 @@ class BatchDownloader(
         val targetWorkers = AtomicInteger((mode.fixedWorkers ?: 2).coerceIn(1, hardMaxWorkers))
         // reservedSlots: workers launched or launching; never exceed target or hard max.
         val reservedSlots = AtomicInteger(0)
+        val pendingTasks = AtomicInteger(tasks.size)
         val outcomesOk = AtomicInteger(0)
         val outcomesFail = AtomicInteger(0)
         val errorMutex = Mutex()
@@ -105,6 +106,7 @@ class BatchDownloader(
                                     downloadOne(task, attempts)
                                     outcomesOk.incrementAndGet()
                                     stats.onFileFinished(true)
+                                    pendingTasks.decrementAndGet()
                                 } catch (e: CancellationException) {
                                     stats.onFileFinished(false)
                                     throw e
@@ -112,6 +114,7 @@ class BatchDownloader(
                                     outcomesFail.incrementAndGet()
                                     stats.onFileFinished(false)
                                     errorMutex.withLock { if (firstError == null) firstError = e }
+                                    pendingTasks.decrementAndGet()
                                 } finally {
                                     bodyTransfers.decrementAndGet()
                                 }
@@ -162,11 +165,8 @@ class BatchDownloader(
             }
 
             try {
-                while (isActive) {
-                    val drained = queue.isClosedForReceive && queue.isEmpty
-                    val idle = reservedSlots.get() == 0
-                    if (drained && idle) break
-                    if (!queue.isEmpty && reservedSlots.get() < targetWorkers.get()) {
+                while (isActive && pendingTasks.get() > 0) {
+                    if (reservedSlots.get() < targetWorkers.get()) {
                         trySpawnWorker()
                     }
                     delay(30)
