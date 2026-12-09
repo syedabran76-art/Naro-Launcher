@@ -117,9 +117,10 @@ class BatchDownloader(
                                 }
                             }
                         } finally {
-                            reservedSlots.decrementAndGet()
+                            // Slot release is handled by the Job completion handler.
                         }
                     }
+                    job.invokeOnCompletion { reservedSlots.decrementAndGet() }
                     jobsMutex.withLock { workerJobs += job }
                     return true
                 }
