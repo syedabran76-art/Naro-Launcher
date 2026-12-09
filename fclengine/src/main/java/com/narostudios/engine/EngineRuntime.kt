@@ -10,6 +10,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import java.io.File
+import android.system.Os
 import java.nio.file.Files
 import java.nio.file.Paths
 
@@ -63,7 +64,59 @@ class EngineRuntime(private val context: Context) {
             assets.open("app_runtime/java/jre$major/$part").use { untarXz(it, dir) }
         }
         findLib(dir, "libjvm.so") ?: error("Java $major archive did not contain libjvm.so")
+        // Tar mode bits are often lost; Android still needs +x on the java launcher and native libs
+        // or JLI_Launch fails with "Error: trying to exec …/bin/java" / "Bad address".
+        ensureJavaExecutable(dir)
         File(dir, "version").writeText(version)
+    }
+
+    /**
+     * Force executable permission on the JRE launcher and shared libraries after unpack.
+     * Returns the resolved java binary path.
+     */
+    fun ensureJavaExecutable(home: File): File {
+        fun chmod755(f: File) {
+            try {
+                f.setReadable(true, false)
+                f.setExecutable(true, false)
+                f.setWritable(true, true)
+                // File.setExecutable is not always enough on Android; force POSIX mode.
+                try { Os.chmod(f.absolutePath, 0b111_101_101) } catch (_: Throwable) { /* older API or FS */ }
+            } catch (_: Exception) { }
+        }
+        val bin = File(home, "bin")
+        if (bin.isDirectory) {
+            bin.listFiles()?.forEach { f -> if (f.isFile) chmod755(f) }
+        }
+        home.walkTopDown().filter { it.isFile && (it.name.endsWith(".so") || it.name == "java") }.forEach { chmod755(it) }
+        val javaBin = resolveJavaBinary(home)
+            ?: error("Java runtime at $home has no usable bin/java after unpack")
+        if (javaBin.length() <= 0L) error("Java launcher is empty: ${javaBin.absolutePath}")
+        chmod755(javaBin)
+        if (!javaBin.canExecute()) {
+            error("Java launcher is not executable (filesystem denied +x): ${javaBin.absolutePath}")
+        }
+        return javaBin
+    }
+
+    /** Prefer bin/java; fall back to any file named java under the home. */
+    fun resolveJavaBinary(home: File): File? {
+        val primary = File(home, "bin/java")
+        if (primary.isFile) return primary
+        return home.walkTopDown().firstOrNull { it.isFile && it.name == "java" }
+    }
+
+    /** Pre-launch validation used by FclEngine. */
+    fun validateJavaHome(major: Int): String? {
+        val home = javaHome(major)
+        if (!home.isDirectory) return "Java $major home missing: $home"
+        if (findLib(home, "libjvm.so") == null) return "libjvm.so missing under $home"
+        val bin = try {
+            ensureJavaExecutable(home)
+        } catch (e: Exception) {
+            return e.message ?: "Java $major launcher invalid"
+        }
+        return null
     }
 
     suspend fun installSupport(progress: (String) -> Unit = {}) = withContext(Dispatchers.IO) {
@@ -115,7 +168,13 @@ class EngineRuntime(private val context: Context) {
                         else -> {
                             out.parentFile?.mkdirs()
                             out.outputStream().buffered().use { tar.copyTo(it) }
-                            if (entry.mode and 0b001_001_001 != 0) out.setExecutable(true, false)
+                            val needExec = (entry.mode and 0b001_001_001 != 0) ||
+                                name.contains("/bin/") || name.startsWith("bin/") ||
+                                name.endsWith(".so") || name.endsWith("/java") || name == "java"
+                            if (needExec) {
+                                out.setExecutable(true, false)
+                                try { Os.chmod(out.absolutePath, 0b111_101_101) } catch (_: Throwable) {}
+                            }
                         }
                     }
                 }
