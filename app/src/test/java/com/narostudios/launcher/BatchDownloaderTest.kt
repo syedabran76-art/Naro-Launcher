@@ -46,8 +46,15 @@ class BatchDownloaderTest {
 
     @Test fun resource404DoesNotBlockSiblingOnSameHost() {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setResponseCode(404))
-            server.enqueue(MockResponse().setBody("OKOK"))
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    return when (request.path) {
+                        "/missing" -> MockResponse().setResponseCode(404)
+                        "/other" -> MockResponse().setBody("OKOK")
+                        else -> MockResponse().setResponseCode(404)
+                    }
+                }
+            }
             val f = SourceFailover()
             f.markResourceMissing(server.url("/missing").toString())
             assertTrue(f.isUrlBlocked(server.url("/missing").toString()))
