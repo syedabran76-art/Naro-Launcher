@@ -1,34 +1,18 @@
 /*
  * Android 10+ W^X safety net for OpenJDK JLI re-exec.
  *
- * Background
- * ----------
  * Apps with targetSdk >= 29 cannot execve() files under the writable app data
- * directory. OpenJDK's JLI may still call ExecJRE → execve(JAVA_HOME/bin/java)
- * when adjusting LD_LIBRARY_PATH. Device logs show:
- *   "Bad address" / "Error: trying to exec …/bin/java" / exit code 1
- * even when the file is present and mode 0755.
+ * directory. OpenJDK JLI may still call ExecJRE -> execve(JAVA_HOME/bin/java).
+ * Device logs: "Bad address" / "Error: trying to exec .../bin/java".
  *
- * Primary mitigation (Kotlin side)
- * --------------------------------
- * EngineArgs passes argv[0] = "java" (program name), not an absolute data-dir
- * path. JAVA_HOME and PATH are set by FclEngine. That matches Pojav/Amethyst.
+ * Primary mitigation is EngineArgs argv[0] = "java" (not an absolute data path).
+ * This hook is the fallback: copy the launcher ELF into a memfd and exec via
+ * /proc/self/fd/N (and execveat AT_EMPTY_PATH).
  *
- * This hook
- * ---------
- * If JLI still issues execve/execv against our JRE's bin/java, load the ELF into
- * an anonymous memfd and re-issue the exec via /proc/self/fd/<n> (and fall back
- * to execveat/fexecve). That path is not the app-data W^X subject path.
- *
- * Limitations (honest)
- * --------------------
- * - Success depends on the kernel accepting memfd/execveat for this ELF.
- * - The binary must be a valid Android/Bionic-compatible Mobile OpenJDK launcher
- *   (FoldCraft-packaged). A glibc desktop java will still fail after bypass.
- * - Device verification is still required; this is not proof of gameplay.
- *
- * java_exec_hooks.c is unrelated: it hooks JVM ProcessImpl.forkAndExec for
- * xdg-open / ffmpeg from inside a running JVM, not JLI's own re-exec.
+ * NDK notes (minSdk 26):
+ * - Do NOT call fexecve() or memfd_create() libc wrappers; headers hide them
+ *   when __ANDROID_API__ < 28/30 and the build fails at compile time.
+ * - Use syscall(__NR_memfd_create) and syscall(__NR_execveat) only.
  */
 #include "native_hooks.h"
 
@@ -43,11 +27,35 @@
 #include "log.h"
 
 #ifndef MFD_CLOEXEC
-#define MFD_CLOEXEC 1u
+#define MFD_CLOEXEC 0x0001U
 #endif
 
 #ifndef AT_EMPTY_PATH
 #define AT_EMPTY_PATH 0x1000
+#endif
+
+#ifndef __NR_memfd_create
+#if defined(__aarch64__)
+#define __NR_memfd_create 279
+#elif defined(__arm__)
+#define __NR_memfd_create 385
+#elif defined(__x86_64__)
+#define __NR_memfd_create 319
+#elif defined(__i386__)
+#define __NR_memfd_create 356
+#endif
+#endif
+
+#ifndef __NR_execveat
+#if defined(__aarch64__)
+#define __NR_execveat 281
+#elif defined(__arm__)
+#define __NR_execveat 387
+#elif defined(__x86_64__)
+#define __NR_execveat 322
+#elif defined(__i386__)
+#define __NR_execveat 358
+#endif
 #endif
 
 typedef int (*execve_func)(const char *pathname, char *const argv[], char *const envp[]);
@@ -62,13 +70,18 @@ static int ends_with(const char *s, const char *suf) {
 static int is_jre_java_path(const char *pathname) {
     if (!pathname || pathname[0] != '/') return 0;
     if (ends_with(pathname, "/bin/java")) return 1;
-    /* Narrow: only under our unpacked runtime trees. */
     if (strstr(pathname, "/app_runtime/java/") != NULL && ends_with(pathname, "/java")) return 1;
     if (strstr(pathname, "/java/jre") != NULL && ends_with(pathname, "/java")) return 1;
     return 0;
 }
 
 static int memfd_load_file(const char *pathname) {
+#ifndef __NR_memfd_create
+    (void) pathname;
+    FCL_LOG("execve_hook: __NR_memfd_create not defined for this ABI");
+    errno = ENOSYS;
+    return -1;
+#else
     int src = open(pathname, O_RDONLY | O_CLOEXEC);
     if (src < 0) {
         FCL_LOG("execve_hook: open(%s): %s", pathname, strerror(errno));
@@ -82,7 +95,7 @@ static int memfd_load_file(const char *pathname) {
     }
     int fd = (int) syscall(__NR_memfd_create, "naro-jre-java", MFD_CLOEXEC);
     if (fd < 0) {
-        FCL_LOG("execve_hook: memfd_create: %s", strerror(errno));
+        FCL_LOG("execve_hook: memfd_create syscall: %s", strerror(errno));
         close(src);
         return -1;
     }
@@ -114,9 +127,9 @@ static int memfd_load_file(const char *pathname) {
         return -1;
     }
     return fd;
+#endif
 }
 
-/* Never returns on success. On failure returns -1; caller closes fd. */
 static int exec_memfd(int fd, char *const argv[], char *const envp[]) {
     char procfd[64];
     snprintf(procfd, sizeof(procfd), "/proc/self/fd/%d", fd);
@@ -125,16 +138,12 @@ static int exec_memfd(int fd, char *const argv[], char *const envp[]) {
     execve(procfd, argv, envp);
     FCL_LOG("execve_hook: execve(procfd) failed: %s", strerror(errno));
 
-#if defined(__NR_execveat)
+#ifdef __NR_execveat
     FCL_LOG("execve_hook: execveat(AT_EMPTY_PATH)");
     syscall(__NR_execveat, fd, "", argv, envp, AT_EMPTY_PATH);
     FCL_LOG("execve_hook: execveat failed: %s", strerror(errno));
 #endif
 
-    /* Bionic provides fexecve from API 28; safe to call on our min device profile. */
-    FCL_LOG("execve_hook: fexecve");
-    fexecve(fd, argv, envp);
-    FCL_LOG("execve_hook: fexecve failed: %s", strerror(errno));
     return -1;
 }
 
