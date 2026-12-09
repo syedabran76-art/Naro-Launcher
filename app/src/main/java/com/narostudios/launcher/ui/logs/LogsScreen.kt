@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -197,7 +198,16 @@ fun LogsScreen(container: AppContainer, initialSession: String?, onBack: () -> U
     val listState = rememberLazyListState()
     LaunchedEffect(initialSession) { initialSession?.let { vm.openSession(it) } }
 
-    LaunchedEffect(shown.size, auto, paused) { if (auto && !paused && shown.isNotEmpty()) listState.scrollToItem(shown.size - 1 + if (hidden > 0) 1 else 0) }
+    // Auto-scroll only when enabled and the list grew; do not fight active user drags.
+    LaunchedEffect(shown.size, auto, paused) {
+        if (!auto || paused || shown.isEmpty()) return@LaunchedEffect
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+        val target = shown.size - 1 + if (hidden > 0) 1 else 0
+        // Scroll if near the end already (within 3) or nothing visible yet
+        if (lastVisible < 0 || lastVisible >= target - 3) {
+            listState.scrollToItem(target.coerceAtLeast(0))
+        }
+    }
 
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) scope.launch {
@@ -210,16 +220,27 @@ fun LogsScreen(container: AppContainer, initialSession: String?, onBack: () -> U
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) { ScreenHeader("Diagnostics", "Logs") }
             NaroButton("Back", onBack, kind = ButtonKind.Quiet)
         }
-        message?.let { (tone, m) -> Banner(if (tone == BannerTone.Error) "Something went wrong" else "Done", m, tone) { NaroButton("OK", vm::dismiss, kind = ButtonKind.Quiet) }; Spacer(Modifier.height(8.dp)) }
+        message?.let { (tone, m) ->
+            Banner(if (tone == BannerTone.Error) "Something went wrong" else "Done", m, tone) {
+                NaroButton("OK", vm::dismiss, kind = ButtonKind.Quiet)
+            }
+            Spacer(Modifier.height(8.dp))
+        }
 
         Box {
             Panel(Modifier.fillMaxWidth(), onClick = { menu = true }) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("SOURCE", style = MaterialTheme.typography.labelSmall, color = Naro.PaperDim); Text(source.label, color = Naro.Paper, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Column(Modifier.weight(1f)) {
+                        Text("SOURCE", style = MaterialTheme.typography.labelSmall, color = Naro.PaperDim)
+                        Text(source.label, color = Naro.Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     Text("▾", color = Naro.Ember)
                 }
             }
@@ -227,59 +248,159 @@ fun LogsScreen(container: AppContainer, initialSession: String?, onBack: () -> U
                 DropdownMenuItem(text = { Text(LogSource.LauncherUi.label) }, onClick = { vm.choose(LogSource.LauncherUi); menu = false })
                 DropdownMenuItem(text = { Text(LogSource.GameProcess.label) }, onClick = { vm.choose(LogSource.GameProcess); menu = false })
                 sessions.forEachIndexed { i, s ->
-                    DropdownMenuItem(text = { Text((if (i == 0) "Latest · " else "") + vm.describe(s)) }, onClick = { vm.choose(LogSource.Session(s.id, vm.describe(s))); menu = false })
+                    DropdownMenuItem(
+                        text = { Text((if (i == 0) "Latest · " else "") + vm.describe(s)) },
+                        onClick = { vm.choose(LogSource.Session(s.id, vm.describe(s))); menu = false },
+                    )
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(Severity.entries) { s -> NaroButton(s.name, { vm.minSeverity.value = s }, kind = if (s == sev) ButtonKind.Primary else ButtonKind.Quiet) }
+        LazyRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(Severity.entries) { s ->
+                NaroButton(s.name, { vm.minSeverity.value = s }, kind = if (s == sev) ButtonKind.Primary else ButtonKind.Quiet)
+            }
         }
         Spacer(Modifier.height(6.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            item { NaroButton("All components", { vm.component.value = null }, kind = if (comp == null) ButtonKind.Primary else ButtonKind.Quiet) }
-            items(components) { cName -> NaroButton(cName, { vm.component.value = cName }, kind = if (comp == cName) ButtonKind.Primary else ButtonKind.Quiet) }
-        }
-        OutlinedTextField(query, { vm.query.value = it }, Modifier.fillMaxWidth().padding(top = 6.dp), singleLine = true, placeholder = { Text("Search logs") })
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Auto-scroll", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium); Switch(auto, { vm.autoScroll.value = it })
-            Text("Pause", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium); Switch(paused, { vm.paused.value = it })
-            Spacer(Modifier.weight(1f)); Mono("${shown.size}/${filtered.size}", Naro.PaperDim)
-        }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyRow(
+            Modifier.fillMaxWidth().heightIn(max = 44.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             item {
-                NaroButton("Copy ${if (selected.isEmpty()) "visible" else "${selected.size} selected"}", {
-                    val picked = if (selected.isEmpty()) shown else selected.sorted().mapNotNull { shown.getOrNull(it) }
-                    clipboard.setText(AnnotatedString(Redactor.redact(picked.joinToString("\n") { LogFormat.format(it) })))
-                    vm.say(BannerTone.Info, "Copied ${picked.size} entries.")
+                NaroButton("All components", { vm.component.value = null }, kind = if (comp == null) ButtonKind.Primary else ButtonKind.Quiet)
+            }
+            items(components) { cName ->
+                NaroButton(cName, { vm.component.value = cName }, kind = if (comp == cName) ButtonKind.Primary else ButtonKind.Quiet)
+            }
+        }
+        OutlinedTextField(
+            query,
+            { vm.query.value = it },
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            singleLine = true,
+            placeholder = { Text("Search logs") },
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Auto-scroll", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+            Switch(checked = auto, onCheckedChange = { vm.autoScroll.value = it })
+            Text("Pause", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+            Switch(checked = paused, onCheckedChange = { vm.paused.value = it })
+            Spacer(Modifier.weight(1f))
+            Text("${shown.size}/${filtered.size}", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+        }
+        LazyRow(
+            Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            item {
+                NaroButton("Copy selected", {
+                    val picked = selected.mapNotNull { i -> shown.getOrNull(i) }
+                    if (picked.isEmpty()) vm.say(BannerTone.Error, "Select one or more lines first.")
+                    else {
+                        clipboard.setText(AnnotatedString(picked.joinToString("\n") { LogFormat.format(it) }))
+                        vm.say(BannerTone.Info, "Copied ${picked.size} entries.")
+                    }
                 }, kind = ButtonKind.Quiet)
             }
             item { NaroButton("Export .txt", { exporter.launch(ReportExport.fileName("naro-logs")) }, kind = ButtonKind.Quiet) }
-            item { NaroButton("Share logs", { scope.launch { ReportExport.shareText(ctx, ReportExport.fileName("naro-logs"), vm.fullText()) } }, kind = ButtonKind.Quiet) }
-            item { NaroButton("Share report", { scope.launch { ReportExport.shareText(ctx, ReportExport.fileName("naro-report"), vm.reportText()()) } }, kind = ButtonKind.Quiet) }
+            item {
+                NaroButton("Share logs", {
+                    scope.launch { ReportExport.shareText(ctx, ReportExport.fileName("naro-logs"), vm.fullText()) }
+                }, kind = ButtonKind.Quiet)
+            }
+            item {
+                NaroButton("Share report", {
+                    scope.launch { ReportExport.shareText(ctx, ReportExport.fileName("naro-report"), vm.reportText()()) }
+                }, kind = ButtonKind.Quiet)
+            }
             item { NaroButton("Clear", { confirmClear = true }, kind = ButtonKind.Danger) }
         }
-        Spacer(Modifier.height(8.dp))
 
-        if (shown.isEmpty()) {
-            EmptyState(if (entries.isEmpty()) "No log entries yet" else "Nothing matches the filters", if (entries.isEmpty()) "Entries appear here as the launcher runs and when you launch a game." else "Lower the severity filter or clear the search.")
-        } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (hidden > 0) item { NaroButton("Load earlier ($hidden hidden)", { vm.visibleLimit.value = limit + 500 }, Modifier.fillMaxWidth(), kind = ButtonKind.Quiet) }
-                items(shown.size, key = { it }) { i ->
-                    val e = shown[i]
-                    val on = i in selected
-                    Column(Modifier.fillMaxWidth().clickable { vm.toggle(i) }.background(if (on) Naro.PanelHigh else Naro.Ink).padding(vertical = 4.dp, horizontal = 4.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(sevColorText(e.severity), color = sevColor(e.severity), style = MaterialTheme.typography.labelSmall)
-                            Text(SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(java.util.Date(e.timeMillis)), color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
-                            Text(e.component, color = Naro.Lichen, style = MaterialTheme.typography.labelSmall)
+        // Dedicated viewport so the list always receives remaining height and can scroll.
+        Box(Modifier.weight(1f, fill = true).fillMaxWidth()) {
+            if (shown.isEmpty()) {
+                EmptyState(
+                    if (entries.isEmpty()) "No log entries yet" else "Nothing matches the filters",
+                    if (entries.isEmpty()) {
+                        when (source) {
+                            LogSource.LauncherUi ->
+                                "UI process logs are empty. Switch SOURCE to “Game process” or a launch session to see JVM / Minecraft output."
+                            LogSource.GameProcess ->
+                                "No game-process log yet. Launch once, then reopen Logs."
+                            else ->
+                                "Entries appear here as the launcher runs and when you launch a game."
                         }
-                        Text(e.message, color = Naro.Paper, style = MaterialTheme.typography.bodyMedium, maxLines = 8, overflow = TextOverflow.Ellipsis, fontFamily = Naro.Mono)
-                        e.stack?.let { st ->
-                            val lines = st.lines()
-                            Text(lines.take(4).joinToString("\n") + if (lines.size > 4) "\n… (+${lines.size - 4} more lines; included in copy/export)" else "",
-                                color = Naro.Rust, style = MaterialTheme.typography.labelSmall, fontFamily = Naro.Mono)
+                    } else {
+                        "Lower the severity filter or clear the search."
+                    },
+                )
+            } else {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    state = listState,
+                    userScrollEnabled = true,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (hidden > 0) {
+                        item {
+                            NaroButton(
+                                "Load earlier ($hidden hidden)",
+                                { vm.visibleLimit.value = limit + 500 },
+                                Modifier.fillMaxWidth(),
+                                kind = ButtonKind.Quiet,
+                            )
+                        }
+                    }
+                    items(
+                        count = shown.size,
+                        key = { i -> "${shown[i].timeMillis}:${shown[i].component}:${shown[i].message.hashCode()}:$i" },
+                    ) { i ->
+                        val e = shown[i]
+                        val on = i in selected
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { vm.toggle(i) }
+                                .background(if (on) Naro.PanelHigh else Naro.Ink)
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(sevColorText(e.severity), color = sevColor(e.severity), style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(java.util.Date(e.timeMillis)),
+                                    color = Naro.PaperDim,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                                Text(e.component, color = Naro.Lichen, style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text(
+                                e.message,
+                                color = Naro.Paper,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 12,
+                                overflow = TextOverflow.Ellipsis,
+                                fontFamily = Naro.Mono,
+                            )
+                            e.stack?.let { st ->
+                                val lines = st.lines()
+                                Text(
+                                    lines.take(4).joinToString("\n") +
+                                        if (lines.size > 4) "\n… (+${lines.size - 4} more lines; included in copy/export)" else "",
+                                    color = Naro.Rust,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = Naro.Mono,
+                                )
+                            }
                         }
                     }
                 }

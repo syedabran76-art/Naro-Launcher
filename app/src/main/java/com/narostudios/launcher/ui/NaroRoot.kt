@@ -67,16 +67,16 @@ import com.narostudios.launcher.ui.theme.NaroTheme
 import com.narostudios.launcher.ui.versions.VersionsScreen
 import kotlinx.coroutines.launch
 
-private enum class Dest(val label: String, val icon: ImageVector) {
-    HOME("Home", Icons.Rounded.Home),
-    VERSIONS("Versions", Icons.Rounded.Layers),
-    DOWNLOADS("Downloads", Icons.Rounded.Download),
-    MODS("Mods", Icons.Rounded.Extension),
-    CONTENT("Content", Icons.Rounded.Inventory2),
-    ACCOUNTS("Accounts", Icons.Rounded.AccountCircle),
-    STYLE("Style", Icons.Rounded.Checkroom),
-    SETTINGS("Settings", Icons.Rounded.Settings),
-    LOGS("Logs", Icons.Rounded.Terminal),
+private enum class Dest(val label: String, val shortLabel: String, val icon: ImageVector) {
+    HOME("Home", "Home", Icons.Rounded.Home),
+    VERSIONS("Versions", "Vers", Icons.Rounded.Layers),
+    DOWNLOADS("Downloads", "Down", Icons.Rounded.Download),
+    MODS("Mods", "Mods", Icons.Rounded.Extension),
+    CONTENT("Content", "Files", Icons.Rounded.Inventory2),
+    ACCOUNTS("Accounts", "Acct", Icons.Rounded.AccountCircle),
+    STYLE("Style", "Style", Icons.Rounded.Checkroom),
+    SETTINGS("Settings", "Setup", Icons.Rounded.Settings),
+    LOGS("Logs", "Logs", Icons.Rounded.Terminal),
 }
 
 /**
@@ -162,7 +162,7 @@ fun NaroRoot(container: AppContainer, request: MainRequest? = null, onRequestCon
                                 onOpenLogs = { dest = Dest.LOGS },
                                 onOpenDiagnostics = { overlay = "diag" },
                             )
-                            Dest.LOGS -> LogsScreen(container, null) { }
+                            Dest.LOGS -> LogsScreen(container, null) { dest = Dest.SETTINGS }
                         }
                     }
                 }
@@ -200,28 +200,29 @@ private fun NaroNavRail(current: Dest, onSelect: (Dest) -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .clickable(role = Role.Tab) { onSelect(d) }
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
                     Modifier
-                        .width(if (on) 3.dp else 0.dp)
-                        .height(24.dp)
-                        .background(colors.accent)
-                        .align(Alignment.Start)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(if (on) colors.accent else colors.panel),
                 )
+                Spacer(Modifier.height(6.dp))
                 Icon(
                     d.icon, d.label,
                     tint = if (on) colors.accent else colors.textDim,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(24.dp),
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    d.label,
+                    d.shortLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (on) colors.text else colors.textDim,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -256,7 +257,7 @@ private fun NaroNavBar(current: Dest, onSelect: (Dest) -> Unit) {
                     Box(Modifier.height(3.dp).fillMaxWidth(if (on) 1f else 0f).background(colors.accent))
                     Icon(d.icon, d.label, tint = if (on) colors.accent else colors.textDim, modifier = Modifier.padding(top = 4.dp).size(22.dp))
                     Text(
-                        d.label,
+                        d.shortLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (on) colors.text else colors.textDim,
                         maxLines = 1,

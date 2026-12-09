@@ -58,7 +58,7 @@ object Naro {
     val SpaceMd: Dp = 12.dp
     val SpaceLg: Dp = 20.dp
     val SpaceXl: Dp = 28.dp
-    val RailWidth: Dp = 88.dp
+    val RailWidth: Dp = 100.dp
     val ContentMaxWidth: Dp = 1100.dp
 }
 
