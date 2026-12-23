@@ -37,7 +37,7 @@ class AndroidDiagnosticsEnv private constructor(
 
     override fun requiredNativeLibs(): Map<String, Boolean> {
         val dir = File(context.applicationInfo.nativeLibraryDir)
-        return listOf("libpojavexec.so", "libfcl.so", "liblinkerhook.so", "libandroidnsbypass.so", "libgl4es_114.so", "libopenal.so", "libbytehook.so", "libc++_shared.so")
+        return listOf("libnaroengine.so", "libc++_shared.so")
             .associateWith { File(dir, it).isFile }
     }
 

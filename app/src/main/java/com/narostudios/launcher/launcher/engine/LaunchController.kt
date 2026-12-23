@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -61,6 +62,7 @@ class LaunchController(
     private val runtimes: JavaRuntimeManager,
     private val sessions: SessionStore,
     private val reporter: CrashReporter,
+    private val settings: com.narostudios.launcher.data.settings.SettingsStore,
     private val selectedAccount: suspend () -> String?,
 ) {
     private val _state = MutableStateFlow<LaunchState>(LaunchState.Idle)
@@ -149,14 +151,8 @@ class LaunchController(
             }
             val required = merged0.javaVersion?.majorVersion ?: 8
             NaroLog.i("Launch", "Version JSON requires Java $required (component ${merged0.javaVersion?.component ?: "n/a"})")
-            when (val s = runtimes.status(required)) {
-                is RuntimeStatus.Unavailable -> throw NaroException.Blocked(BlockReason.NO_JAVA_RUNTIME,
-                    "This game needs Java $required, which is not bundled in this build (bundled: ${runtimes.bundled.joinToString()}).")
-                is RuntimeStatus.NeedsUnpack -> NaroLog.i("Launch", "Java ${s.major} is bundled but not unpacked; unpacking now")
-                is RuntimeStatus.Installed -> NaroLog.i("Launch", "Java ${s.major} already unpacked at ${s.dir}")
-            }
-            val home = runtimes.ensureInstalled(required) { step -> NaroLog.i("Runtime", step); _state.value = LaunchState.Preparing(step) }
-            NaroLog.i("Launch", "Java runtime ready: $home (version file: ${File(home, "version").takeIf { it.isFile }?.readText()?.trim() ?: "n/a"})")
+            val home = runtimes.requireInstalled(required)
+            NaroLog.i("Launch", "Java runtime ready: $home")
             required
         }
 
@@ -173,6 +169,7 @@ class LaunchController(
             m
         }
 
+        val appSettings = settings.settings.first()
         val (plan, libCount) = stage(sid, Stage.RESOLVE_LIBS) {
             NaroLog.i("Auth", "Profile type: ${account.type}; name '${account.name}'")
             val session = accounts.sessionFor(account)
@@ -189,16 +186,27 @@ class LaunchController(
                 xmxMb = inst.ramMb, xmsMb = minOf(512, inst.ramMb),
                 extraJvmArgs = PerformanceProfiles.jvmArgs(javaMajor) + inst.extraJvmArgs.split(' ').filter { it.isNotBlank() },
             )
-            val p = LaunchPlanBuilder.build(merged, ctx)
+            val p = LaunchPlanBuilder.build(merged, ctx).copy(
+                renderer = appSettings.renderer.id,
+                resolutionScale = appSettings.resolutionScale,
+            )
             if (p.unresolvedVariables.isNotEmpty()) throw NaroException.Unsupported("Unresolved launch variables: ${p.unresolvedVariables.joinToString()}")
             NaroLog.i("Launch", "Resolved ${libs.size} libraries; main class ${p.mainClass}; assets index '${ctx.assetsIndexName}'")
             p to libs.size
         }
 
         val planFile = stage(sid, Stage.PREPARE_NATIVES) {
-            when (val s = FclBackend.status(context)) {
-                is BackendStatus.Missing -> throw NaroException.Blocked(BlockReason.NO_NATIVE_BACKEND, s.reason)
-                BackendStatus.Ready -> NaroLog.i("Launch", "Native engine libraries present in ${context.applicationInfo.nativeLibraryDir}")
+            when (val s = NaroEngineBackend.status(context)) {
+                is BackendStatus.Missing -> {
+                    val reason = when {
+                        s.audit != null && !s.audit.engineBridgePresent -> BlockReason.NO_NATIVE_BACKEND
+                        s.audit != null && s.audit.glTranslationLib == null -> BlockReason.MISSING_GL_TRANSLATION
+                        s.audit != null && s.audit.lwjglAndroidJars.isEmpty() -> BlockReason.MISSING_LWJGL_ANDROID
+                        else -> BlockReason.NO_NATIVE_BACKEND
+                    }
+                    throw NaroException.Blocked(reason, s.reason)
+                }
+                BackendStatus.Ready -> NaroLog.i("Launch", "NARO ENGINE native libraries ready")
             }
             val f = File(paths.instanceDir(inst.id), "naro-launch.json")
             f.writeText(NaroJson.encodeToString(LaunchPlan.serializer(), plan))

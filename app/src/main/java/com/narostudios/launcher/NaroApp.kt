@@ -153,8 +153,20 @@ class AppContainer(val app: Application) {
     val versionRepo = VersionRepository(http, paths)
     val versionInstaller = VersionInstaller(paths, versionRepo, downloader, db.versions())
     val installValidator = com.narostudios.launcher.diag.InstallValidator(paths, versionInstaller)
-    val engineRuntime = com.narostudios.engine.EngineRuntime(app)
-    val runtimeManager = JavaRuntimeManager(engineRuntime)
+    val naroEngine by lazy {
+        com.narostudios.engine.core.NaroEngine(
+            context = app,
+            config = com.narostudios.engine.configuration.EngineConfig(
+                microsoftClientId = BuildConfig.MS_CLIENT_ID,
+            ),
+            tokenStorage = object : com.narostudios.engine.authentication.TokenStorage {
+                override fun put(key: String, value: String) = secure.put(key, value)
+                override fun get(key: String): String? = secure.get(key)
+                override fun remove(key: String) = secure.remove(key)
+            },
+        ).also { it.initialize() }
+    }
+    val runtimeManager by lazy { JavaRuntimeManager(naroEngine.runtimes) }
 
     val microsoftAuth = MicrosoftAuth(http)
     val accounts = AccountRepository(db.accounts(), secure, settings, microsoftAuth)
@@ -167,6 +179,6 @@ class AppContainer(val app: Application) {
 
     val launchController = LaunchController(
         app, paths, db.instances(), db.versions(), db.accounts(), accounts, versionInstaller, runtimeManager,
-        sessions, crashReporter, selectedAccount = { settings.settings.first().selectedAccountUuid },
+        sessions, crashReporter, settings, selectedAccount = { settings.settings.first().selectedAccountUuid },
     )
 }

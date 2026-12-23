@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "naro-launcher"
-include(":app", ":fclengine")
+include(":app", ":naro-engine")

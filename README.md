@@ -1,31 +1,27 @@
 # NARO Launcher
 
-An original Android launcher for Minecraft: Java Edition. Kotlin, Jetpack Compose, Room, WorkManager. Licensed GPL-3.0.
+An original Android launcher for Minecraft: Java Edition, powered by **NARO ENGINE** (Developed by **NARO STUDIOS** · A product of **NARO STUDIOS**). Kotlin, Jetpack Compose, Room, WorkManager, NDK C11.
 
 > Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
 
-**Read [`docs/STATUS.md`](docs/STATUS.md) first.** It states exactly what was executed and what was not. In short: the project has never been built by Gradle or the NDK, the FoldCraftLauncher engine is integrated as `:fclengine` but has not been compiled or run, and no game launch has been observed (`docs/ENGINE.md`).
+**Read [`docs/ENGINE.md`](docs/ENGINE.md) and [`naro-engine/README.md`](naro-engine/README.md)** for engine architecture and external runtime requirements.
 
-## What is implemented (source written)
+## What is implemented
 | Area | Implementation |
 |---|---|
-| Versions | Mojang v2 manifest (cached for offline), version JSON with `inheritsFrom`, libraries, asset index and objects, client jar. Parallel downloads, SHA-1 verification, atomic `.part` renames, retry, cancellation, throughput measured from real bytes. WorkManager foreground job. |
-| Loaders | Fabric and Quilt profiles from their meta APIs. Forge/NeoForge shown as unavailable. |
-| Profiles | Offline profiles with vanilla-compatible UUIDs. Microsoft device-code login (needs your client id). Tokens encrypted with Android Keystore. |
+| Engine (`:naro-engine`) | Independent Kotlin + C11 JNI engine (`libnaroengine.so`): `JLI_Launch` JVM startup, `ANativeWindow` surface bridge, thread-safe input queue, ELF64 ARM64 verification. |
+| Versions | Mojang v2 manifest (cached for offline), version JSON with `inheritsFrom`, libraries, asset index and objects. Parallel downloads with HTTP `Range` resumption, SHA-1/SHA-512 verification, atomic `.part` renames. |
+| Loaders | Fabric and Quilt profiles from their meta APIs. Forge/NeoForge require on-device installer execution. |
+| Profiles & Auth | Offline profiles with vanilla-compatible UUIDv3. Microsoft OAuth2 device-code -> Xbox Live -> XSTS -> Minecraft Services (needs `NARO_MS_CLIENT_ID`). Tokens encrypted with Android Keystore. |
 | Style | Skin and cape import with dimension validation, legacy 64x32 conversion, flat texture preview, slim/classic, Mojang skin upload and cape activation for Microsoft profiles. |
-| Mods | Modrinth search, compatibility filtering (version + loader), transitive required-dependency resolution, sha512 verification, all-or-nothing installs, enable/disable, update check. |
-| Performance | Device tiering, memory recommendation, presets written into `options.txt` without clobbering other settings, JVM flag heuristics. |
-| Runtimes | Java 8/17/21 arm64 bundled from the pinned engine checkout, unpacked on first launch. |
-| Engine | Vendored FoldCraftLauncher native + Java bridge (`:fclengine`), launch plan -> JVM argv (tested), preflight checks, `:game` process activity with touch/keyboard/mouse input. Unbuilt, unrun. |
-
-## Diagnostics
-Tune > Logs and Tune > Device diagnostics; every launch records real stages and a crash report. See `docs/LOGGING.md`, `docs/CRASH_REPORTS.md`, `docs/TROUBLESHOOTING.md`, `docs/RUNTIME.md`, `docs/KNOWN_LIMITATIONS.md`.
+| Mods | Modrinth v2 search, compatibility filtering (version + loader), transitive required-dependency resolution, SHA-512 verification. |
+| Input & Rendering | Customizable drag-to-edit touch layout, hotbar 1–9 strip, virtual keyboard (IME), gamepad/joystick support, resolution scaling, renderer backend selection, performance HUD. |
+| Runtimes | Android ARM64 Java 8/17/21 runtime detection, ELF64 architecture verification, and `.tar.xz`/`.zip` archive import in **Tune > Java runtimes (ARM64)**. |
 
 ## Build
-Requires JDK 17 and the Android SDK (platform 35).
+Requires JDK 17, Android SDK (platform 35), NDK 27.0.12077973, and CMake 3.22.1.
 ```
-./scripts/fetch-engine.sh && ./scripts/prepare-engine-assets.sh   # pinned engine source + runtime inputs
-./gradlew testDebugUnitTest assembleDebug                           # needs NDK 27.0.12077973 + CMake 3.22.1
+./gradlew testDebugUnitTest assembleDebug
 ```
 CI: `.github/workflows/android.yml` runs tests, lint and `assembleDebug` and uploads the APK; `release.yml` builds a release APK on `v*` tags.
 

@@ -1,9 +1,16 @@
 package com.narostudios.launcher.launcher.engine
 
+import android.app.ActivityManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.view.Gravity
 import android.view.InputDevice
@@ -14,37 +21,31 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.narostudios.engine.EngineLaunchRequest
-import com.narostudios.engine.EngineListener
-import com.narostudios.engine.FclEngine
-import com.narostudios.launcher.core.LauncherPaths
-import com.narostudios.launcher.launcher.versions.NaroJson
-import com.tungsten.fclauncher.keycodes.AndroidKeycodeMap
-import com.tungsten.fclauncher.keycodes.FCLKeycodes
-import java.io.File
-import java.util.ArrayDeque
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Intent
-import android.os.Handler
-import android.os.Looper
-import androidx.core.content.FileProvider
-import com.tungsten.fcl.FCLApp
-import com.narostudios.engine.EngineStage
-import com.narostudios.engine.StageState
+import com.narostudios.engine.input.ControlAction
+import com.narostudios.engine.input.ControlLayoutProfile
+import com.narostudios.engine.input.GlfwKeycodes
+import com.narostudios.engine.input.KeycodeMapper
+import com.narostudios.engine.input.TouchControlsView
+import com.narostudios.engine.launch.LaunchListener
+import com.narostudios.engine.launch.LaunchPipelineStep
+import com.narostudios.engine.rendering.RendererBackend
 import com.narostudios.launcher.GameSessionHolder
 import com.narostudios.launcher.MainActivity
 import com.narostudios.launcher.NaroApp
-import com.narostudios.launcher.diag.CauseAnalysis
+import com.narostudios.launcher.core.LauncherPaths
 import com.narostudios.launcher.diag.NaroLog
 import com.narostudios.launcher.diag.SessionStatus
 import com.narostudios.launcher.diag.SessionTracker
@@ -53,78 +54,229 @@ import com.narostudios.launcher.diag.Stage
 import com.narostudios.launcher.diag.StageDetector
 import com.narostudios.launcher.diag.StageStatus
 import com.narostudios.launcher.diag.StdoutWatcher
+import com.narostudios.launcher.launcher.versions.NaroJson
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 /**
- * Hosts the render surface in the isolated `:game` process and starts the real engine on it.
- *
- * Process model: a JVM can only be created once per process, so when the game ends (or crashes) this process is
- * killed after the user leaves the result screen. The launcher UI lives in another process and is unaffected.
- * Nothing is reported as started unless a real signal says so (engine callback or Minecraft's own log output),
- * and every failure shows the recorded stage, an identified cause if one exists (otherwise "Unknown") and the log tail.
+ * Isolated `:game` process activity hosting NARO ENGINE's render surface,
+ * customizable touch controls, virtual keyboard, gamepad input, performance HUD, and crash isolation.
  */
 class GameActivity : ComponentActivity() {
-    private var engine: FclEngine? = null
-    private var request: EngineLaunchRequest? = null
     private var started = false
     private val exited = AtomicBoolean(false)
-    private val logTail = ArrayDeque<String>()
     private lateinit var controls: TouchControlsView
+    private lateinit var surfaceView: SurfaceView
     private lateinit var root: FrameLayout
     private lateinit var hud: TextView
+    private lateinit var perfHud: TextView
+    private lateinit var menuOverlay: LinearLayout
     private val ui = Handler(Looper.getMainLooper())
     private var sessionId: String = ""
     private var instanceId: String = ""
     private var watcher: StdoutWatcher? = null
     private var lastStallReported: Stage? = null
+    private var plan: LaunchPlan? = null
+    private var resolutionScale = 1.0f
+    private var showPerfHud = false
+    private var lastButtons = 0
+    private var stickW = false; private var stickS = false; private var stickA = false; private var stickD = false
 
     private val container get() = (application as NaroApp).container
+    private val engine get() = container.naroEngine
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars()); systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        setContentView(root, ViewGroup.LayoutParams(-1, -1))
 
         val planPath = intent.getStringExtra(EXTRA_PLAN)
         val inst = intent.getStringExtra(EXTRA_INSTANCE)
         val sid = intent.getStringExtra(EXTRA_SESSION)
-        if (planPath == null || inst == null || sid == null) { NaroLog.e("Game", "GameActivity started without launch data"); return failEarly(sid, "Missing launch data.") }
+        if (planPath == null || inst == null || sid == null) {
+            NaroLog.e("Game", "GameActivity started without launch data")
+            return failEarly(sid, "Missing launch data.")
+        }
         sessionId = sid; instanceId = inst
         GameSessionHolder.sessionId = sid
         NaroLog.attachSession(container.sessions.sessionLog(sid))
         container.sessions.meta(sid)?.let { container.sessions.updateMeta(it.copy(gamePid = Process.myPid())) }
         NaroLog.i("Game", "GameActivity created in process ${Process.myPid()} for session $sid")
 
-        val plan = try { NaroJson.decodeFromString(LaunchPlan.serializer(), File(planPath).readText()) }
-        catch (e: Exception) { NaroLog.e("Game", "Launch plan unreadable", e); return failEarly(sid, "Launch plan unreadable: ${e.message}") }
-        val paths = LauncherPaths(this)
-        val gameDir = paths.instanceDir(instanceId)
-        request = EngineLaunchRequest(
-            javaMajor = plan.javaMajor, classpath = plan.classpath, mainClass = plan.mainClass,
-            jvmArgs = plan.jvmArgs, gameArgs = plan.gameArgs, gameDir = gameDir, logFile = container.sessions.gameOutput(sid),
-        )
-        engine = FclEngine(this)
+        val decodedPlan = try {
+            NaroJson.decodeFromString(LaunchPlan.serializer(), File(planPath).readText())
+        } catch (e: Exception) {
+            NaroLog.e("Game", "Launch plan unreadable", e)
+            return failEarly(sid, "Launch plan unreadable: ${e.message}")
+        }
+        plan = decodedPlan
+        resolutionScale = decodedPlan.resolutionScale.coerceIn(0.25f, 1.0f)
 
-        val surfaceView = SurfaceView(this)
+        val appSettings = runBlocking { container.settings.settings.first() }
+        showPerfHud = appSettings.showPerformanceHud
+        val savedLayout = engine.controls.load("default").copy(
+            sensitivity = appSettings.touchSensitivity,
+            opacity = appSettings.controlsOpacity,
+            scale = appSettings.controlsScale,
+            showHotbar = appSettings.showHotbar,
+        )
+
+        surfaceView = SurfaceView(this)
         root.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
-        controls = TouchControlsView(this) { engine }
+
+        controls = TouchControlsView(
+            context = this,
+            bridgeProvider = { engine.launchPipeline.inputBridge() },
+            onProfileChanged = { updated -> engine.controls.save(updated) },
+        ).apply { profile = savedLayout }
         root.addView(controls, FrameLayout.LayoutParams(-1, -1))
-        hud = TextView(this).apply { setTextColor(0xCCFFFFFF.toInt()); textSize = 11f; typeface = Typeface.MONOSPACE; setPadding(24, 12, 24, 12); setBackgroundColor(0x88000000.toInt()); text = "Launch: starting…" }
+
+        hud = TextView(this).apply {
+            setTextColor(0xCCFFFFFF.toInt()); textSize = 11f; typeface = Typeface.MONOSPACE
+            setPadding(24, 12, 24, 12); setBackgroundColor(0x88000000.toInt())
+            text = "NARO ENGINE: starting…"
+        }
         root.addView(hud, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
+
+        perfHud = TextView(this).apply {
+            setTextColor(0xFF9FFFCB.toInt()); textSize = 10f; typeface = Typeface.MONOSPACE
+            setPadding(16, 8, 16, 8); setBackgroundColor(0x88000000.toInt())
+            visibility = if (showPerfHud) View.VISIBLE else View.GONE
+        }
+        root.addView(perfHud, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+
+        val menuBtn = Button(this).apply {
+            text = "☰ NARO"
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0x88141A17.toInt())
+            setPadding(20, 8, 20, 8)
+            setOnClickListener { toggleMenu() }
+        }
+        root.addView(menuBtn, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+            topMargin = 56
+            leftMargin = 16
+        })
+
+        menuOverlay = buildInGameMenu()
+        menuOverlay.visibility = View.GONE
+        root.addView(menuOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) { NaroLog.d("Surface", "surfaceCreated") }
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
-                NaroLog.d("Surface", "surfaceChanged ${w}x$h format=$format started=$started")
-                if (!started) { started = true; startEngine(holder, w, h) } else engine?.windowSize(w, h)
+                val scaledW = (w * resolutionScale).toInt().coerceAtLeast(320)
+                val scaledH = (h * resolutionScale).toInt().coerceAtLeast(240)
+                if (resolutionScale < 0.99f && (w != scaledW || h != scaledH)) {
+                    holder.setFixedSize(scaledW, scaledH)
+                }
+                NaroLog.d("Surface", "surfaceChanged ${w}x$h (render ${scaledW}x$scaledH) started=$started")
+                if (!started) {
+                    started = true
+                    startEngine(holder, scaledW, scaledH, decodedPlan)
+                } else {
+                    engine.launchPipeline.resizeSurface(scaledW, scaledH)
+                }
             }
-            override fun surfaceDestroyed(holder: SurfaceHolder) { NaroLog.w("Surface", "surfaceDestroyed (game running=${started && !exited.get()})") }
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                NaroLog.w("Surface", "surfaceDestroyed")
+                engine.stopGame()
+            }
         })
-        ui.postDelayed(watchdog, 5000)
+        ui.postDelayed(watchdog, 2000)
+    }
+
+    private fun toggleMenu() {
+        menuOverlay.visibility = if (menuOverlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+    }
+
+    private fun buildInGameMenu(): LinearLayout {
+        fun mkBtn(label: String, onClick: () -> Unit) = Button(this).apply {
+            text = label; isAllCaps = false; setTextColor(Color.WHITE); setBackgroundColor(0xFF1F2823.toInt())
+            setOnClickListener { onClick() }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xEE101513.toInt())
+            setPadding(28, 24, 28, 24)
+            addView(TextView(this@GameActivity).apply {
+                text = "NARO ENGINE · Quick Menu"
+                setTextColor(0xFFFF7A3D.toInt()); textSize = 15f; setTypeface(null, Typeface.BOLD)
+            })
+            addView(mkBtn("Toggle Touch Controls") {
+                controls.controlsVisible = !controls.controlsVisible; toggleMenu()
+            })
+            addView(mkBtn("Edit Control Layout") {
+                controls.editMode = !controls.editMode
+                controls.controlsVisible = true
+                toggleMenu()
+            })
+            addView(mkBtn("Reset Control Layout") {
+                val def = ControlLayoutProfile()
+                controls.profile = def
+                engine.controls.save(def)
+                toggleMenu()
+            })
+            addView(mkBtn("Virtual Keyboard (IME)") {
+                toggleMenu()
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+                @Suppress("DEPRECATION")
+                imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+            })
+            addView(LinearLayout(this@GameActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                listOf("F3" to GlfwKeycodes.KEY_F3, "F5" to GlfwKeycodes.KEY_F5, "Tab" to GlfwKeycodes.KEY_TAB, "Esc" to GlfwKeycodes.KEY_ESCAPE).forEach { (lbl, code) ->
+                    addView(mkBtn(lbl) {
+                        engine.launchPipeline.inputBridge()?.let { b -> b.nativePushKey(code, 0, true); b.nativePushKey(code, 0, false) }
+                        toggleMenu()
+                    })
+                }
+            })
+            addView(TextView(this@GameActivity).apply { text = "Touch Sensitivity"; setTextColor(Color.LTGRAY); textSize = 11f })
+            addView(SeekBar(this@GameActivity).apply {
+                max = 280
+                progress = ((controls.profile.sensitivity - 0.2f) * 100f).toInt().coerceIn(0, 280)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                        if (fromUser) {
+                            val updated = controls.profile.copy(sensitivity = 0.2f + p / 100f)
+                            controls.profile = updated
+                            engine.controls.save(updated)
+                        }
+                    }
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {}
+                })
+            })
+            addView(CheckBox(this@GameActivity).apply {
+                text = "Show Performance HUD"
+                setTextColor(Color.WHITE)
+                isChecked = showPerfHud
+                setOnCheckedChangeListener { _, checked ->
+                    showPerfHud = checked
+                    perfHud.visibility = if (checked) View.VISIBLE else View.GONE
+                }
+            })
+            addView(mkBtn("Force Quit Game") {
+                handleExit(-1, "Terminated by user from NARO quick menu")
+            })
+            addView(mkBtn("Resume Game") { toggleMenu() })
+        }
     }
 
     private val watchdog = object : Runnable {
@@ -132,40 +284,69 @@ class GameActivity : ComponentActivity() {
             if (exited.get() || sessionId.isEmpty()) return
             val state = SessionTracker.derive(container.sessions.events(sessionId))
             val cur = state.current
-            hud.text = if (state.launched) "" else "Launch: ${cur?.label ?: state.lastCompleted?.label?.let { "after $it" } ?: "starting"}"
+            hud.text = if (state.launched) "" else "NARO ENGINE: ${cur?.label ?: state.lastCompleted?.label?.let { "after $it" } ?: "starting"}"
             hud.visibility = if (state.launched) View.GONE else View.VISIBLE
             val stalled = SessionTracker.stalled(state, System.currentTimeMillis())
             if (stalled != null && stalled != lastStallReported) {
                 lastStallReported = stalled
-                NaroLog.w("Watchdog", "Stage '${stalled.label}' has made no progress for over ${stalled.timeoutSec}s (launch may be stuck)")
-                hud.text = "Launch stage '${stalled.label}' is taking unusually long (> ${stalled.timeoutSec}s). Logs have details."
+                NaroLog.w("Watchdog", "Stage '${stalled.label}' has made no progress for over ${stalled.timeoutSec}s")
             }
-            ui.postDelayed(this, 5000)
+            if (showPerfHud) {
+                val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+                val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+                val usedMb = (mi.totalMem - mi.availMem) / 1_048_576
+                val totalMb = mi.totalMem / 1_048_576
+                perfHud.text = "NARO HUD | ${plan?.renderer ?: "gles"} | ${(resolutionScale * 100).toInt()}% | RAM ${usedMb}/${totalMb}MB"
+            }
+            ui.postDelayed(this, 2000)
         }
     }
 
-    private fun startEngine(holder: SurfaceHolder, w: Int, h: Int) {
-        val e = engine ?: return
-        val req = request ?: return
+    private fun startEngine(holder: SurfaceHolder, w: Int, h: Int, appPlan: LaunchPlan) {
         val sessions = container.sessions
-        watcher = StdoutWatcher(req.logFile, onLine = { line -> onGameLine(line) },
-            onFirstOutput = { sessions.appendStage(sessionId, Stage.START_JVM, StageStatus.COMPLETED, "JVM produced output") }).also { it.start() }
-        e.start(this, holder.surface, w, h, req, object : EngineListener {
-            override fun onStage(stage: EngineStage, state: StageState, detail: String?) {
-                val s = if (stage == EngineStage.INIT_FCL) Stage.INIT_FCL else Stage.START_JVM
-                val st = when (state) { StageState.STARTED -> StageStatus.STARTED; StageState.COMPLETED -> StageStatus.COMPLETED; StageState.FAILED -> StageStatus.FAILED }
-                sessions.appendStage(sessionId, s, st, detail)
-            }
-            override fun onEngineLog(level: String, message: String, t: Throwable?) {
-                NaroLog.log(when (level) { "DEBUG" -> Severity.DEBUG; "WARNING" -> Severity.WARNING; "ERROR" -> Severity.ERROR; else -> Severity.INFO }, "Engine", message, t)
-            }
-            override fun onLog(line: String) {
-                NaroLog.d("Bridge", line)
-                synchronized(logTail) { logTail.add(line.trimEnd()); while (logTail.size > 200) logTail.removeFirst() }
-            }
-            override fun onCursorModeChange(grabbed: Boolean) { runOnUiThread { controls.grabbed = grabbed; applyPointerCapture(grabbed) } }
-            override fun onExit(code: Int, reason: String?) { handleExit(code, reason) }
-        })
+        val logFile = sessions.gameOutput(sessionId)
+        val gameDir = LauncherPaths(this).instanceDir(instanceId)
+        val enginePlan = com.narostudios.engine.launch.LaunchPlan(
+            javaMajor = appPlan.javaMajor,
+            mainClass = appPlan.mainClass,
+            jvmArgs = appPlan.jvmArgs,
+            gameArgs = appPlan.gameArgs,
+            classpath = appPlan.classpath,
+            unresolvedVariables = appPlan.unresolvedVariables,
+            renderer = RendererBackend.entries.firstOrNull { it.id == appPlan.renderer } ?: RendererBackend.GLES_TRANSLATION,
+            resolutionScale = appPlan.resolutionScale,
+        )
+
+        watcher = StdoutWatcher(
+            logFile,
+            onLine = { line -> onGameLine(line) },
+            onFirstOutput = { sessions.appendStage(sessionId, Stage.START_JVM, StageStatus.COMPLETED, "JVM produced output") },
+        ).also { it.start() }
+
+        sessions.appendStage(sessionId, Stage.INIT_NARO_ENGINE, StageStatus.STARTED, "Attaching surface ${w}x$h")
+        engine.startGame(
+            surface = holder.surface,
+            widthPx = w,
+            heightPx = h,
+            gameDir = gameDir,
+            logFile = logFile,
+            plan = enginePlan,
+            listener = object : LaunchListener {
+                override fun onStep(step: LaunchPipelineStep) {
+                    when (step) {
+                        LaunchPipelineStep.CONFIGURE_ENV ->
+                            sessions.appendStage(sessionId, Stage.INIT_NARO_ENGINE, StageStatus.COMPLETED, step.label)
+                        LaunchPipelineStep.START_PROCESS ->
+                            sessions.appendStage(sessionId, Stage.START_JVM, StageStatus.STARTED, step.label)
+                        else -> Unit
+                    }
+                }
+                override fun onCursorModeChanged(grabbed: Boolean) {
+                    runOnUiThread { controls.grabbed = grabbed; applyPointerCapture(grabbed) }
+                }
+                override fun onExit(code: Int, reason: String?) { handleExit(code, reason) }
+            },
+        )
     }
 
     private fun onGameLine(line: String) {
@@ -178,7 +359,6 @@ class GameActivity : ComponentActivity() {
         StageDetector.onLine(line)?.let { hit -> container.sessions.appendStage(sessionId, hit.stage, hit.status, hit.detail) }
     }
 
-    /** Called once when the JVM returns, the engine fails to start, or the native layer reports exit. */
     private fun handleExit(code: Int, reason: String?) {
         if (!exited.compareAndSet(false, true)) return
         NaroLog.i("Game", "Engine reported exit: code=$code reason=${reason ?: "none"}")
@@ -188,7 +368,7 @@ class GameActivity : ComponentActivity() {
             val jvmRan = state.stages.first { it.stage == Stage.START_JVM }.status == StageStatus.COMPLETED
             val (status, why) = when {
                 code == 0 && state.launched -> SessionStatus.SUCCESS to null
-                code == 0 -> SessionStatus.FAILED to "The game exited normally before finishing loading (it never reached 'Game started')."
+                code == 0 -> SessionStatus.FAILED to "The game exited normally before finishing loading."
                 jvmRan -> SessionStatus.CRASHED to (reason ?: "The game exited with code $code")
                 else -> SessionStatus.FAILED to (reason ?: "The game failed to start (exit code $code)")
             }
@@ -207,20 +387,26 @@ class GameActivity : ComponentActivity() {
     }
 
     private fun failEarly(sid: String?, message: String) {
-        if (sid != null) { sessionId = sid; exited.set(true); container.crashReporter.finalize(sid, SessionStatus.FAILED, null, message, null, null) }
+        if (sid != null) {
+            sessionId = sid
+            exited.set(true)
+            container.crashReporter.finalize(sid, SessionStatus.FAILED, null, message, null, null)
+        }
         showResult(message)
     }
 
-    /** Result/crash screen. Buttons act on the recorded session; "Retry" and "Return" end this process (a JVM cannot be restarted in-process). */
     private fun showResult(fallbackMessage: String? = null) {
         val sessions = container.sessions
         val result = if (sessionId.isNotEmpty()) sessions.result(sessionId) else null
-        val report = if (sessionId.isNotEmpty() && sessions.crashReport(sessionId).isFile) sessions.crashReport(sessionId).readText() else (fallbackMessage ?: "No report available.")
+        val report = if (sessionId.isNotEmpty() && sessions.crashReport(sessionId).isFile) sessions.crashReport(sessionId).readText()
+        else (fallbackMessage ?: "No report available.")
         val state = if (sessionId.isNotEmpty()) sessions.state(sessionId) else null
         val cause = result?.causeLabel ?: "Unknown"
         val identified = result?.causeIdentified == true
-        val title = TextView(this).apply { text = when (result?.status) { "CRASHED" -> "The game crashed"; "FAILED" -> "The game could not start"; else -> "The game stopped" }
-            setTextColor(Color.WHITE); textSize = 20f; setTypeface(null, Typeface.BOLD) }
+        val title = TextView(this).apply {
+            text = when (result?.status) { "CRASHED" -> "The game crashed"; "FAILED" -> "The game could not start"; else -> "The game stopped" }
+            setTextColor(Color.WHITE); textSize = 20f; setTypeface(null, Typeface.BOLD)
+        }
         val summary = TextView(this).apply {
             text = buildString {
                 appendLine(result?.reason ?: fallbackMessage ?: "No further detail was reported.")
@@ -232,7 +418,10 @@ class GameActivity : ComponentActivity() {
             }
             setTextColor(0xFFE0E0E0.toInt()); textSize = 13f
         }
-        val body = TextView(this).apply { text = report.takeLast(12000); setTextColor(0xFFAAAAAA.toInt()); textSize = 10f; typeface = Typeface.MONOSPACE; setTextIsSelectable(true) }
+        val body = TextView(this).apply {
+            text = report.takeLast(12000); setTextColor(0xFFAAAAAA.toInt()); textSize = 10f
+            typeface = Typeface.MONOSPACE; setTextIsSelectable(true)
+        }
         fun btn(label: String, action: () -> Unit) = Button(this).apply { text = label; isAllCaps = false; setOnClickListener { action() } }
         val row1 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -259,10 +448,9 @@ class GameActivity : ComponentActivity() {
         if (!f.isFile) return
         val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
-            .putExtra(Intent.EXTRA_SUBJECT, "NARO Launcher crash report").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share crash report"))
+            .putExtra(Intent.EXTRA_SUBJECT, "NARO ENGINE crash report").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share crash report"))
     }
 
-    /** Opens the launcher (optionally with an action) and ends this process so the engine/JVM state is fully released. */
     private fun leave(extra: Pair<String, String>?) {
         NaroLog.i("Game", "Leaving game process (${extra?.first ?: "return"})")
         NaroLog.flush()
@@ -274,54 +462,93 @@ class GameActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        NaroLog.i("Game", "GameActivity.onDestroy (finishing=$isFinishing, engineExited=${exited.get()})")
         ui.removeCallbacks(watchdog); watcher?.stop()
-        FCLApp.detach(this)
+        engine.stopGame()
         super.onDestroy()
     }
 
-    // ---- hardware keyboard / mouse / pointer capture ------------------------------------------------------
+    // ---- Hardware Keyboard, Mouse & Gamepad Input ----------------------------------------------
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        val e = engine ?: return super.onKeyDown(keyCode, event)
-        if (keyCode == KeyEvent.KEYCODE_BACK) { e.key(FCLKeycodes.KEY_ESC, 0, true); return true }
-        if (event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD) return super.onKeyDown(keyCode, event) // controllers: not implemented
-        val fcl = AndroidKeycodeMap.convertKeycode(keyCode)
-        e.key(fcl, event.unicodeChar, true)
-        if (event.unicodeChar != 0 && !event.isCtrlPressed) e.typedChar(event.unicodeChar.toChar())
+        val b = engine.launchPipeline.inputBridge() ?: return super.onKeyDown(keyCode, event)
+        if (event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD) {
+            KeycodeMapper.gamepadButtonToAction(keyCode)?.let { dispatchGamepadAction(it, true); return true }
+        }
+        val glfw = KeycodeMapper.toGlfw(keyCode)
+        if (glfw != 0) b.nativePushKey(glfw, 0, true)
+        if (event.unicodeChar != 0 && !event.isCtrlPressed) b.nativePushChar(event.unicodeChar)
         return true
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        val e = engine ?: return super.onKeyUp(keyCode, event)
-        if (keyCode == KeyEvent.KEYCODE_BACK) { e.key(FCLKeycodes.KEY_ESC, 0, false); return true }
-        if (event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD) return super.onKeyUp(keyCode, event)
-        e.key(AndroidKeycodeMap.convertKeycode(keyCode), event.unicodeChar, false)
+        val b = engine.launchPipeline.inputBridge() ?: return super.onKeyUp(keyCode, event)
+        if (event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD) {
+            KeycodeMapper.gamepadButtonToAction(keyCode)?.let { dispatchGamepadAction(it, false); return true }
+        }
+        val glfw = KeycodeMapper.toGlfw(keyCode)
+        if (glfw != 0) b.nativePushKey(glfw, 0, false)
         return true
     }
 
-    private var lastButtons = 0
+    private fun dispatchGamepadAction(action: ControlAction, pressed: Boolean) {
+        val b = engine.launchPipeline.inputBridge() ?: return
+        when (action) {
+            is ControlAction.Key -> b.nativePushKey(action.glfwKeycode, 0, pressed)
+            is ControlAction.MouseButton -> b.nativePushMouseButton(action.button, pressed)
+            is ControlAction.Scroll -> if (pressed) b.nativePushScroll(0f, action.yDelta)
+            is ControlAction.ToggleKey -> if (pressed) b.nativePushKey(action.glfwKeycode, 0, true)
+        }
+    }
+
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
-        val e = engine ?: return super.dispatchGenericMotionEvent(ev)
+        val b = engine.launchPipeline.inputBridge() ?: return super.dispatchGenericMotionEvent(ev)
         if (ev.isFromSource(InputDevice.SOURCE_MOUSE) || ev.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)) {
-            if (ev.actionMasked == MotionEvent.ACTION_SCROLL) { e.scroll(ev.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0); return true }
-            if (Build.VERSION.SDK_INT >= 26 && ev.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)) { e.lookDelta(ev.x, ev.y); return true }
-            e.pointer(ev.x, ev.y); trackButtons(e, ev.buttonState); return true
+            if (ev.actionMasked == MotionEvent.ACTION_SCROLL) {
+                b.nativePushScroll(0f, ev.getAxisValue(MotionEvent.AXIS_VSCROLL))
+                return true
+            }
+            if (Build.VERSION.SDK_INT >= 26 && ev.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)) {
+                b.nativePushLookDelta(ev.x, ev.y); return true
+            }
+            b.nativePushPointer(ev.x, ev.y); trackButtons(ev.buttonState); return true
+        }
+        if (ev.isFromSource(InputDevice.SOURCE_JOYSTICK) && ev.action == MotionEvent.ACTION_MOVE) {
+            val lx = ev.getAxisValue(MotionEvent.AXIS_X)
+            val ly = ev.getAxisValue(MotionEvent.AXIS_Y)
+            updateStickKey(GlfwKeycodes.KEY_A, lx < -0.35f, stickA) { stickA = it }
+            updateStickKey(GlfwKeycodes.KEY_D, lx > 0.35f, stickD) { stickD = it }
+            updateStickKey(GlfwKeycodes.KEY_W, ly < -0.35f, stickW) { stickW = it }
+            updateStickKey(GlfwKeycodes.KEY_S, ly > 0.35f, stickS) { stickS = it }
+
+            val rx = ev.getAxisValue(MotionEvent.AXIS_Z)
+            val ry = ev.getAxisValue(MotionEvent.AXIS_RZ)
+            if (abs(rx) > 0.15f || abs(ry) > 0.15f) {
+                b.nativePushLookDelta(rx * 18f * controls.profile.sensitivity, ry * 18f * controls.profile.sensitivity)
+            }
+            return true
         }
         return super.dispatchGenericMotionEvent(ev)
     }
 
+    private inline fun updateStickKey(key: Int, active: Boolean, prev: Boolean, setPrev: (Boolean) -> Unit) {
+        if (active != prev) {
+            setPrev(active)
+            engine.launchPipeline.inputBridge()?.nativePushKey(key, 0, active)
+        }
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        val e = engine
-        if (e != null && ev.isFromSource(InputDevice.SOURCE_MOUSE)) {
-            e.pointer(ev.x, ev.y); trackButtons(e, ev.buttonState); return true
+        val b = engine.launchPipeline.inputBridge()
+        if (b != null && ev.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            b.nativePushPointer(ev.x, ev.y); trackButtons(ev.buttonState); return true
         }
         return super.dispatchTouchEvent(ev)
     }
 
-    private fun trackButtons(e: FclEngine, state: Int) {
+    private fun trackButtons(state: Int) {
+        val b = engine.launchPipeline.inputBridge() ?: return
         val changed = state xor lastButtons
-        if (changed and MotionEvent.BUTTON_PRIMARY != 0) e.mouseButton(true, state and MotionEvent.BUTTON_PRIMARY != 0)
-        if (changed and MotionEvent.BUTTON_SECONDARY != 0) e.mouseButton(false, state and MotionEvent.BUTTON_SECONDARY != 0)
+        if (changed and MotionEvent.BUTTON_PRIMARY != 0) b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, state and MotionEvent.BUTTON_PRIMARY != 0)
+        if (changed and MotionEvent.BUTTON_SECONDARY != 0) b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_RIGHT, state and MotionEvent.BUTTON_SECONDARY != 0)
         lastButtons = state
     }
 

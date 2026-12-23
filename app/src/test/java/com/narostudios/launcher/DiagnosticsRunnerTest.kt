@@ -11,7 +11,7 @@ class DiagnosticsRunnerTest {
         override val abis = listOf("arm64-v8a", "armeabi-v7a")
         override fun ram() = 8000 to 3000
         override fun freeStorageMb(): Long? = 20_000
-        override fun requiredNativeLibs() = mapOf("libpojavexec.so" to true, "libgl4es_114.so" to true)
+        override fun requiredNativeLibs() = mapOf("libnaroengine.so" to true, "libc++_shared.so" to true)
         override fun java(major: Int) = JavaState.INSTALLED
         override fun selectedJavaRequirement(): Int? = 21
         override fun gameDir() = GameDirState("/g", true, true, null)
@@ -35,9 +35,9 @@ class DiagnosticsRunnerTest {
     }
 
     @Test fun missingNativeLibraryAndWrongAbiFail() {
-        val r = run(object : FakeEnv() { override val abis = listOf("armeabi-v7a"); override fun requiredNativeLibs() = mapOf("libpojavexec.so" to false, "libgl4es_114.so" to true) })
+        val r = run(object : FakeEnv() { override val abis = listOf("armeabi-v7a"); override fun requiredNativeLibs() = mapOf("libnaroengine.so" to false, "libc++_shared.so" to true) })
         assertEquals(CheckStatus.FAIL, r.of("abi").status)
-        assertEquals(CheckStatus.FAIL, r.of("native").status); assertTrue(r.of("native").detail.contains("libpojavexec.so"))
+        assertEquals(CheckStatus.FAIL, r.of("native").status); assertTrue(r.of("native").detail.contains("libnaroengine.so"))
     }
 
     @Test fun javaStatesMapToPassWarningFail() {

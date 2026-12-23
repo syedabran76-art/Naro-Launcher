@@ -1,39 +1,45 @@
 package com.narostudios.launcher.launcher.runtime
 
-import com.narostudios.engine.EngineRuntime
+import com.narostudios.engine.runtime.JavaRuntimeManager as EngineJavaManager
+import com.narostudios.engine.runtime.JavaRuntimeStatus
 import com.narostudios.launcher.core.BlockReason
 import com.narostudios.launcher.core.NaroException
 import java.io.File
+import java.io.InputStream
 
 sealed interface RuntimeStatus {
     data class Installed(val major: Int, val dir: File) : RuntimeStatus
-    /** Bundled in the APK but not unpacked to app storage yet. */
-    data class NeedsUnpack(val major: Int) : RuntimeStatus
-    /** No bundled runtime satisfies the requirement. Never silently substituted with an older Java. */
+    data class IncompatibleArch(val major: Int, val arch: String) : RuntimeStatus
     data class Unavailable(val requiredMajor: Int) : RuntimeStatus
 }
 
 /**
- * Java runtimes are the arm64 builds bundled with the pinned FoldCraftLauncher engine (see docs/ENGINE.md);
- * this class selects and unpacks them. A game that needs a newer Java than is bundled is reported as unavailable.
+ * Delegates Java runtime detection, ELF64 ARM64 verification, and archive installation
+ * to NARO ENGINE's [EngineJavaManager].
  */
-class JavaRuntimeManager(private val engine: EngineRuntime) {
-    val bundled: List<Int> get() = engine.bundledJava
+class JavaRuntimeManager(private val engine: EngineJavaManager) {
+    val installed: List<Int> get() = engine.installedMajors()
 
-    fun status(requiredMajor: Int): RuntimeStatus {
-        val major = engine.resolveJava(requiredMajor) ?: return RuntimeStatus.Unavailable(requiredMajor)
-        return if (engine.isJavaInstalled(major) && engine.isSupportInstalled()) RuntimeStatus.Installed(major, engine.javaHome(major))
-        else RuntimeStatus.NeedsUnpack(major)
+    fun status(requiredMajor: Int): RuntimeStatus = when (val s = engine.inspect(requiredMajor)) {
+        is JavaRuntimeStatus.Ready -> RuntimeStatus.Installed(s.major, s.home)
+        is JavaRuntimeStatus.IncompatibleArch -> RuntimeStatus.IncompatibleArch(s.major, s.detectedArch)
+        is JavaRuntimeStatus.Missing -> RuntimeStatus.Unavailable(requiredMajor)
     }
 
-    suspend fun ensureInstalled(requiredMajor: Int, progress: (String) -> Unit = {}): File = when (val s = status(requiredMajor)) {
+    fun requireInstalled(requiredMajor: Int): File = when (val s = status(requiredMajor)) {
         is RuntimeStatus.Installed -> s.dir
-        is RuntimeStatus.NeedsUnpack -> {
-            if (!engine.isSupportInstalled()) engine.installSupport(progress)
-            if (!engine.isJavaInstalled(s.major)) engine.installJava(s.major, progress)
-            engine.javaHome(s.major)
-        }
-        is RuntimeStatus.Unavailable -> throw NaroException.Blocked(BlockReason.NO_JAVA_RUNTIME,
-            "This game needs Java $requiredMajor, which is not bundled in this build (bundled: ${bundled.joinToString()}).")
+        is RuntimeStatus.IncompatibleArch -> throw NaroException.Blocked(
+            BlockReason.INCOMPATIBLE_ARCHITECTURE,
+            "Java ${s.major} is ${s.arch}; Android ARM64 (arm64-v8a) is required.",
+        )
+        is RuntimeStatus.Unavailable -> throw NaroException.Blocked(
+            BlockReason.NO_JAVA_RUNTIME,
+            "Minecraft requires Java $requiredMajor (installed ARM64 runtimes: ${
+                if (installed.isEmpty()) "none" else installed.joinToString()
+            }). Import an Android ARM64 JRE in Tune > Java runtimes.",
+        )
     }
+
+    suspend fun installFromArchive(major: Int, input: InputStream, isZip: Boolean, onProgress: (String) -> Unit = {}): File =
+        engine.installFromArchive(major, input, isZip, onProgress).home
 }

@@ -23,9 +23,6 @@ jobs:
         run: sdkmanager "ndk;27.0.12077973" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Fetch pinned engine source
-        run: ./scripts/fetch-engine.sh && ./scripts/prepare-engine-assets.sh
-
       - name: Run tests
         run: ./gradlew --no-daemon testDebugUnitTest
 

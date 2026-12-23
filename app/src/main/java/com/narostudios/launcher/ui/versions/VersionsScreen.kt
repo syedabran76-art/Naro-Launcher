@@ -309,6 +309,6 @@ private fun compat(c: AppContainer, v: InstalledVersionEntity): com.narostudios.
         v.javaMajor,
         runtimePinned = st !is com.narostudios.launcher.launcher.runtime.RuntimeStatus.Unavailable,
         runtimeInstalled = st is com.narostudios.launcher.launcher.runtime.RuntimeStatus.Installed,
-        backendReady = com.narostudios.launcher.launcher.engine.FclBackend.status(c.app) == com.narostudios.launcher.launcher.engine.BackendStatus.Ready,
+        backendReady = com.narostudios.launcher.launcher.engine.NaroEngineBackend.status(c.app) == com.narostudios.launcher.launcher.engine.BackendStatus.Ready,
     )
 }

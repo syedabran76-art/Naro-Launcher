@@ -147,8 +147,11 @@ private fun LaunchBlock(state: LaunchState, onPlay: () -> Unit, onDismiss: () ->
 }
 
 private fun blockedTitle(r: BlockReason) = when (r) {
-    BlockReason.NO_NATIVE_BACKEND -> "Launch backend missing"
+    BlockReason.NO_NATIVE_BACKEND -> "NARO ENGINE native bridge missing"
+    BlockReason.MISSING_GL_TRANSLATION -> "OpenGL translation library missing"
+    BlockReason.MISSING_LWJGL_ANDROID -> "Android LWJGL3 JARs missing"
     BlockReason.NO_JAVA_RUNTIME -> "Java runtime needed"
+    BlockReason.INCOMPATIBLE_ARCHITECTURE -> "Incompatible architecture"
     BlockReason.NOT_INSTALLED -> "Files missing"
     BlockReason.NO_ACCOUNT -> "Profile needed"
     BlockReason.NOT_SIGNED_IN -> "Sign-in expired"

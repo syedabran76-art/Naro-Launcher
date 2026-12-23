@@ -58,4 +58,14 @@ sealed class NaroException(message: String, cause: Throwable? = null) : Exceptio
     class Blocked(val reason: BlockReason, message: String) : NaroException(message)
 }
 
-enum class BlockReason { NO_MS_CLIENT_ID, NO_JAVA_RUNTIME, NO_NATIVE_BACKEND, NO_ACCOUNT, NOT_INSTALLED, NOT_SIGNED_IN }
+enum class BlockReason {
+    NO_MS_CLIENT_ID,
+    NO_JAVA_RUNTIME,
+    INCOMPATIBLE_ARCHITECTURE,
+    NO_NATIVE_BACKEND,
+    MISSING_GL_TRANSLATION,
+    MISSING_LWJGL_ANDROID,
+    NO_ACCOUNT,
+    NOT_INSTALLED,
+    NOT_SIGNED_IN,
+}

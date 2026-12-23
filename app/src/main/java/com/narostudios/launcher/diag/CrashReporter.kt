@@ -91,13 +91,13 @@ class CrashReporter(private val context: Context, private val store: SessionStor
         return cause
     }
 
-    /** Finds sessions whose game process was started (INIT_FCL reached) but ended without ever reporting a result, and finalises them. */
+    /** Finds sessions whose game process was started (INIT_NARO_ENGINE reached) but ended without ever reporting a result, and finalises them. */
     fun recoverDeadSessions(): Int {
         if (isGameProcessAlive()) return 0
         var n = 0
         for (s in store.list()) {
             if (s.result != null) continue
-            val started = s.state.stages.first { it.stage == Stage.INIT_FCL }.status != null
+            val started = s.state.stages.first { it.stage == Stage.INIT_NARO_ENGINE }.status != null
             val old = s.meta != null && System.currentTimeMillis() - s.meta.startedAt > 20 * 60_000
             if (!started && !old) continue
             val info = exitInfo(s.meta?.startedAt ?: 0L)

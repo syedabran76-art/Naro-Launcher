@@ -93,10 +93,10 @@ class DiagnosticsLogicTest {
         val s = SessionTracker.derive(listOf(
             ev(1, Stage.PREPARE_DIR, StageStatus.STARTED), ev(2, Stage.PREPARE_DIR, StageStatus.COMPLETED),
             ev(3, Stage.CHECK_JAVA, StageStatus.STARTED),
-            ev(10, Stage.INIT_FCL, StageStatus.STARTED)))
+            ev(10, Stage.INIT_NARO_ENGINE, StageStatus.STARTED)))
         assertEquals(StageStatus.COMPLETED, s.stages.first { it.stage == Stage.CHECK_JAVA }.status)
         assertTrue(s.stages.first { it.stage == Stage.CHECK_JAVA }.implied)
-        assertEquals(Stage.INIT_FCL, s.current); assertEquals(Stage.CHECK_JAVA, s.lastCompleted)
+        assertEquals(Stage.INIT_NARO_ENGINE, s.current); assertEquals(Stage.CHECK_JAVA, s.lastCompleted)
         assertNull(s.stages.first { it.stage == Stage.START_JVM }.status)
         assertFalse(s.launched)
     }
@@ -108,9 +108,9 @@ class DiagnosticsLogicTest {
     }
 
     @Test fun stallDetectionUsesPerStageTimeout() {
-        val s = SessionTracker.derive(listOf(ev(0, Stage.INIT_FCL, StageStatus.STARTED)))
-        assertNull(SessionTracker.stalled(s, Stage.INIT_FCL.timeoutSec * 1000L - 1))
-        assertEquals(Stage.INIT_FCL, SessionTracker.stalled(s, Stage.INIT_FCL.timeoutSec * 1000L + 1))
+        val s = SessionTracker.derive(listOf(ev(0, Stage.INIT_NARO_ENGINE, StageStatus.STARTED)))
+        assertNull(SessionTracker.stalled(s, Stage.INIT_NARO_ENGINE.timeoutSec * 1000L - 1))
+        assertEquals(Stage.INIT_NARO_ENGINE, SessionTracker.stalled(s, Stage.INIT_NARO_ENGINE.timeoutSec * 1000L + 1))
     }
 
     @Test fun launchedOnlyWhenFinalStageCompleted() {
@@ -144,7 +144,7 @@ class DiagnosticsLogicTest {
     // ---- crash report -----------------------------------------------------------------------------
     @Test fun crashReportHasSectionsLastStageUnknownCauseAndNoSecrets() {
         val meta = SessionMeta("s1", 0, "i", "Minecraft 1.21.1", "1.21.1", "1.21.1", "vanilla", null, "offline", "Alex", 21, "0.1.0")
-        val state = SessionTracker.derive(listOf(StageEvent(1, Stage.INIT_FCL, StageStatus.COMPLETED), StageEvent(2, Stage.START_JVM, StageStatus.STARTED)))
+        val state = SessionTracker.derive(listOf(StageEvent(1, Stage.INIT_NARO_ENGINE, StageStatus.COMPLETED), StageEvent(2, Stage.START_JVM, StageStatus.STARTED)))
         val device = DeviceInfo("Acme", "Phone 1", "14", 34, listOf("arm64-v8a"), 8000, 3000, "3.2", "Mali-G78")
         val r = CrashReportBuilder.build(CrashReportInput(meta, state, "Crashed", null, "process died", CauseAnalysis.UNKNOWN, device, "reason=SIGNALED",
             listOf("out line --accessToken TOPSECRET"), listOf("launcher line"), listOf("native line"), emptyList(), null, 0L))

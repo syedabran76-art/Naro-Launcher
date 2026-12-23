@@ -9,7 +9,7 @@ enum class Stage(val label: String, val timeoutSec: Int) {
     CHECK_FILES("Checking Minecraft files", 180),
     RESOLVE_LIBS("Resolving libraries", 60),
     PREPARE_NATIVES("Preparing native libraries", 60),
-    INIT_FCL("Initializing FCL", 30),
+    INIT_NARO_ENGINE("Initializing NARO ENGINE", 30),
     START_JVM("Starting JVM", 90),
     INIT_MINECRAFT("Initializing Minecraft", 180),
     INIT_GRAPHICS("Initializing graphics", 180),

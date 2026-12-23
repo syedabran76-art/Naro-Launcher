@@ -1,12 +1,14 @@
 package com.narostudios.launcher.data.settings
 
 import android.content.Context
-import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.narostudios.engine.rendering.RendererBackend
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -18,7 +20,13 @@ data class AppSettings(
     val wifiOnlyDownloads: Boolean = true,
     val reduceMotion: Boolean = false,
     val showPerformanceHud: Boolean = false,
-    val globalRamMb: Int = 0,           // 0 = automatic
+    val globalRamMb: Int = 0,
+    val renderer: RendererBackend = RendererBackend.GLES_TRANSLATION,
+    val resolutionScale: Float = 1.0f,
+    val touchSensitivity: Float = 1.0f,
+    val controlsOpacity: Float = 0.75f,
+    val controlsScale: Float = 1.0f,
+    val showHotbar: Boolean = true,
 )
 
 class SettingsStore(private val context: Context) {
@@ -29,13 +37,33 @@ class SettingsStore(private val context: Context) {
         val reduceMotion = booleanPreferencesKey("reduce_motion")
         val hud = booleanPreferencesKey("hud")
         val ram = intPreferencesKey("ram")
+        val renderer = stringPreferencesKey("renderer")
+        val resScale = floatPreferencesKey("resolution_scale")
+        val touchSens = floatPreferencesKey("touch_sensitivity")
+        val ctrlOpacity = floatPreferencesKey("controls_opacity")
+        val ctrlScale = floatPreferencesKey("controls_scale")
+        val showHotbar = booleanPreferencesKey("show_hotbar")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
-        AppSettings(p[K.account], p[K.instance], p[K.wifiOnly] ?: true, p[K.reduceMotion] ?: false, p[K.hud] ?: false, p[K.ram] ?: 0)
+        val r = RendererBackend.entries.firstOrNull { it.id == p[K.renderer] } ?: RendererBackend.GLES_TRANSLATION
+        AppSettings(
+            selectedAccountUuid = p[K.account],
+            selectedInstanceId = p[K.instance],
+            wifiOnlyDownloads = p[K.wifiOnly] ?: true,
+            reduceMotion = p[K.reduceMotion] ?: false,
+            showPerformanceHud = p[K.hud] ?: false,
+            globalRamMb = p[K.ram] ?: 0,
+            renderer = r,
+            resolutionScale = (p[K.resScale] ?: 1.0f).coerceIn(0.25f, 1.0f),
+            touchSensitivity = (p[K.touchSens] ?: 1.0f).coerceIn(0.2f, 3.0f),
+            controlsOpacity = (p[K.ctrlOpacity] ?: 0.75f).coerceIn(0.1f, 1.0f),
+            controlsScale = (p[K.ctrlScale] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            showHotbar = p[K.showHotbar] ?: true,
+        )
     }
 
-    private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+    private suspend fun edit(block: (MutablePreferences) -> Unit) {
         context.dataStore.edit { block(it) }
     }
 
@@ -45,4 +73,10 @@ class SettingsStore(private val context: Context) {
     suspend fun setReduceMotion(v: Boolean) = edit { it[K.reduceMotion] = v }
     suspend fun setHud(v: Boolean) = edit { it[K.hud] = v }
     suspend fun setGlobalRam(mb: Int) = edit { it[K.ram] = mb }
+    suspend fun setRenderer(r: RendererBackend) = edit { it[K.renderer] = r.id }
+    suspend fun setResolutionScale(v: Float) = edit { it[K.resScale] = v.coerceIn(0.25f, 1.0f) }
+    suspend fun setTouchSensitivity(v: Float) = edit { it[K.touchSens] = v.coerceIn(0.2f, 3.0f) }
+    suspend fun setControlsOpacity(v: Float) = edit { it[K.ctrlOpacity] = v.coerceIn(0.1f, 1.0f) }
+    suspend fun setControlsScale(v: Float) = edit { it[K.ctrlScale] = v.coerceIn(0.5f, 2.0f) }
+    suspend fun setShowHotbar(v: Boolean) = edit { it[K.showHotbar] = v }
 }

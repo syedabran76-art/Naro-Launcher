@@ -29,8 +29,10 @@ import androidx.lifecycle.viewModelScope
 import com.narostudios.launcher.AppContainer
 import com.narostudios.launcher.BuildConfig
 import com.narostudios.launcher.data.db.InstanceEntity
+import com.narostudios.engine.core.EngineBrand
+import com.narostudios.engine.rendering.RendererBackend
 import com.narostudios.launcher.launcher.engine.BackendStatus
-import com.narostudios.launcher.launcher.engine.FclBackend
+import com.narostudios.launcher.launcher.engine.NaroEngineBackend
 import com.narostudios.launcher.launcher.performance.PerformancePreset
 import com.narostudios.launcher.launcher.performance.PerformanceProfiles
 import com.narostudios.launcher.launcher.performance.SuggestedMods
@@ -50,7 +52,6 @@ import com.narostudios.launcher.ui.userMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -62,9 +63,16 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val notice = MutableStateFlow<Pair<BannerTone, String>?>(null)
     val runtimeBusy = MutableStateFlow<Int?>(null)
-    val backend = FclBackend.status(c.app)
+    val backend = NaroEngineBackend.status(c.app)
 
     fun setWifi(v: Boolean) = viewModelScope.launch { c.settings.setWifiOnly(v) }
+    fun setHud(v: Boolean) = viewModelScope.launch { c.settings.setHud(v) }
+    fun setShowHotbar(v: Boolean) = viewModelScope.launch { c.settings.setShowHotbar(v) }
+    fun setRenderer(r: RendererBackend) = viewModelScope.launch { c.settings.setRenderer(r) }
+    fun setResolutionScale(v: Float) = viewModelScope.launch { c.settings.setResolutionScale(v) }
+    fun setTouchSensitivity(v: Float) = viewModelScope.launch { c.settings.setTouchSensitivity(v) }
+    fun setControlsOpacity(v: Float) = viewModelScope.launch { c.settings.setControlsOpacity(v) }
+    fun setControlsScale(v: Float) = viewModelScope.launch { c.settings.setControlsScale(v) }
     fun dismiss() { notice.value = null }
 
     fun setRam(inst: InstanceEntity, mb: Int) = viewModelScope.launch {
@@ -100,10 +108,18 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
 
     fun gameDirPath(inst: InstanceEntity): String = c.paths.instanceDir(inst.id).absolutePath
 
-    fun installRuntime(major: Int) = viewModelScope.launch {
+    fun importRuntime(major: Int, uri: android.net.Uri) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         runtimeBusy.value = major
-        try { c.runtimeManager.ensureInstalled(major); notice.value = BannerTone.Info to "Java $major runtime unpacked." }
-        catch (e: Exception) { notice.value = BannerTone.Error to e.userMessage() }
+        try {
+            val name = uri.lastPathSegment.orEmpty().lowercase()
+            val isZip = name.endsWith(".zip")
+            c.app.contentResolver.openInputStream(uri)?.use { stream ->
+                c.runtimeManager.installFromArchive(major, stream, isZip)
+            } ?: error("Could not open selected archive")
+            notice.value = BannerTone.Info to "Java $major ARM64 runtime installed and verified."
+        } catch (e: Exception) {
+            notice.value = BannerTone.Error to e.userMessage()
+        }
         runtimeBusy.value = null
     }
 
@@ -173,6 +189,41 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
         if (gi == null) item { Text("Install a version to manage its worlds and settings.", color = Naro.PaperDim) }
         else item { GameManagement(gi, vm) }
 
+        item { SectionLabel("NARO ENGINE · Rendering & Controls") }
+        item {
+            Panel(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Renderer backend", style = MaterialTheme.typography.titleMedium, color = Naro.Paper)
+                    RendererBackend.entries.forEach { r ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(r.displayName, color = Naro.Paper, style = MaterialTheme.typography.bodyMedium)
+                                Text(r.description, color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (settings.renderer == r) Tag("selected", Naro.Lichen)
+                            else NaroButton("Use", { vm.setRenderer(r) }, kind = ButtonKind.Quiet)
+                        }
+                    }
+                    Row { Text("Resolution scale", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("${(settings.resolutionScale * 100).toInt()}%") }
+                    Slider(settings.resolutionScale, { vm.setResolutionScale(it) }, valueRange = 0.5f..1.0f)
+                    Row { Text("Touch sensitivity", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("%.1fx".format(settings.touchSensitivity)) }
+                    Slider(settings.touchSensitivity, { vm.setTouchSensitivity(it) }, valueRange = 0.3f..2.5f)
+                    Row { Text("Controls opacity", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("${(settings.controlsOpacity * 100).toInt()}%") }
+                    Slider(settings.controlsOpacity, { vm.setControlsOpacity(it) }, valueRange = 0.2f..1.0f)
+                    Row { Text("Controls scale", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("%.1fx".format(settings.controlsScale)) }
+                    Slider(settings.controlsScale, { vm.setControlsScale(it) }, valueRange = 0.6f..1.5f)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Performance HUD in-game", color = Naro.Paper, modifier = Modifier.weight(1f))
+                        Switch(settings.showPerformanceHud, vm::setHud)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Show hotbar 1–9 strip", color = Naro.Paper, modifier = Modifier.weight(1f))
+                        Switch(settings.showHotbar, vm::setShowHotbar)
+                    }
+                }
+            }
+        }
+
         item { SectionLabel("Downloads") }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -184,23 +235,30 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
             }
         }
 
-        item { SectionLabel("Java runtimes") }
+        item { SectionLabel("Java runtimes (ARM64)") }
         items(listOf(8, 17, 21), key = { it }) { major ->
             val status = vm.runtimeStatus(major)
+            val pickJre = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+            ) { uri -> if (uri != null) vm.importRuntime(major, uri) }
             Panel(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f)) {
                         Mono("Java $major")
                         Text(when (status) {
-                            is RuntimeStatus.Installed -> "Unpacked and ready"
-                            is RuntimeStatus.NeedsUnpack -> "Bundled in the APK; not unpacked yet"
-                            is RuntimeStatus.Unavailable -> "Not bundled in this build"
+                            is RuntimeStatus.Installed -> "ARM64 runtime verified and ready"
+                            is RuntimeStatus.IncompatibleArch -> "Incompatible arch (${status.arch}); ARM64 required"
+                            is RuntimeStatus.Unavailable -> "Not installed — import Android ARM64 .tar.xz or .zip"
                         }, color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
                     }
-                    when {
-                        status is RuntimeStatus.Installed -> Tag("ready", Naro.Lichen)
-                        status is RuntimeStatus.NeedsUnpack -> NaroButton(if (busy == major) "Unpacking" else "Unpack", { vm.installRuntime(major) }, kind = ButtonKind.Quiet, enabled = busy == null)
-                        else -> Tag("unavailable", Naro.Amber)
+                    when (status) {
+                        is RuntimeStatus.Installed -> Tag("ready", Naro.Lichen)
+                        else -> NaroButton(
+                            if (busy == major) "Importing…" else "Import",
+                            { pickJre.launch(arrayOf("*/*")) },
+                            kind = ButtonKind.Quiet,
+                            enabled = busy == null,
+                        )
                     }
                 }
             }
@@ -211,10 +269,11 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
             Panel(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Mono("NARO Launcher ${BuildConfig.VERSION_NAME}")
+                    Mono("${EngineBrand.NAME} ${EngineBrand.VERSION} · ${EngineBrand.PRODUCT_LINE}")
                     Text("Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
                     when (val b = vm.backend) {
-                        BackendStatus.Ready -> Tag("launch backend ready", Naro.Lichen)
-                        is BackendStatus.Missing -> Banner("Launch backend not bundled", b.reason, BannerTone.Warning)
+                        BackendStatus.Ready -> Tag("NARO ENGINE ready", Naro.Lichen)
+                        is BackendStatus.Missing -> Banner("NARO ENGINE prerequisites incomplete", b.reason, BannerTone.Warning)
                     }
                 }
             }
