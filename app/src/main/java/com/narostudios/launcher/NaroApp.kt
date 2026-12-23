@@ -153,6 +153,7 @@ class AppContainer(val app: Application) {
     val versionRepo = VersionRepository(http, paths)
     val versionInstaller = VersionInstaller(paths, versionRepo, downloader, db.versions())
     val installValidator = com.narostudios.launcher.diag.InstallValidator(paths, versionInstaller)
+    val profileStore by lazy { com.narostudios.launcher.launcher.accounts.RoomProfileStore(db.accounts(), settings) }
     val naroEngine by lazy {
         com.narostudios.engine.core.NaroEngine(
             context = app,
@@ -164,12 +165,13 @@ class AppContainer(val app: Application) {
                 override fun get(key: String): String? = secure.get(key)
                 override fun remove(key: String) = secure.remove(key)
             },
+            profileStore = profileStore,
         ).also { it.initialize() }
     }
     val runtimeManager by lazy { JavaRuntimeManager(naroEngine.runtimes) }
 
     val microsoftAuth = MicrosoftAuth(http)
-    val accounts = AccountRepository(db.accounts(), secure, settings, microsoftAuth)
+    val accounts by lazy { AccountRepository(db.accounts(), settings, naroEngine.auth, naroEngine.profiles) }
     val instances = InstanceRepository(db.instances(), paths, settings)
     val minecraftServices = MinecraftServices(http)
     val skins = SkinRepository(app.contentResolver, paths, db.accounts(), db.capes())

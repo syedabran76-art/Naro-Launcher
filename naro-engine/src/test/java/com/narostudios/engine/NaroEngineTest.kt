@@ -121,9 +121,9 @@ class NaroEngineTest {
     }
 
     @Test
-    fun profileManagerAndOfflineUuid() {
+    fun profileManagerAndOfflineUuid() = runTest {
         val paths = EnginePaths(tmp.root, tmp.newFolder("cache2"))
-        val mgr = ProfileManager(paths)
+        val mgr = ProfileManager(com.narostudios.engine.profiles.JsonProfileStore(paths))
         val p = mgr.createOffline("Notch")
         assertEquals(AccountKind.OFFLINE, p.kind)
         assertEquals("b50ad385829d3141a2167e7d7539ba7f", p.uuid)

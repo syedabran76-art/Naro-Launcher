@@ -52,6 +52,7 @@ class NaroEngine(
     private val context: Context,
     private val config: EngineConfig,
     tokenStorage: TokenStorage,
+    profileStore: com.narostudios.engine.profiles.ProfileStore? = null,
     rootDir: File = context.filesDir,
     cacheDir: File = context.cacheDir,
 ) {
@@ -71,7 +72,7 @@ class NaroEngine(
     val runtimes = JavaRuntimeManager(paths)
     val natives = NativeLibraryManager(context, paths)
     val auth = MicrosoftAuthService(http, config.microsoftClientId, tokenStorage)
-    val profiles = ProfileManager(paths)
+    val profiles = ProfileManager(profileStore ?: com.narostudios.engine.profiles.JsonProfileStore(paths), auth)
     val modrinth = ModrinthService(http, downloader)
     val controls = ControlLayoutStore(paths)
     val launchPipeline = LaunchPipeline(context, paths, versions, runtimes, assets, natives, logger)
@@ -112,16 +113,10 @@ class NaroEngine(
     suspend fun completeMicrosoftAuth(prompt: DeviceCodePrompt): PlayerProfile {
         val tokens = auth.pollForTokens(prompt)
         val mc = auth.authenticateMinecraft(tokens)
-        val profile = PlayerProfile(
-            uuid = mc.uuid,
-            username = mc.username,
-            kind = com.narostudios.engine.profiles.AccountKind.MICROSOFT,
-        )
-        profiles.upsert(profile)
-        return profile
+        return profiles.upsertMicrosoft(mc.uuid, mc.username)
     }
 
-    fun createOfflineProfile(username: String): PlayerProfile = profiles.createOffline(username)
+    suspend fun createOfflineProfile(username: String): PlayerProfile = profiles.createOffline(username)
 
     suspend fun searchMods(query: String, mcVersion: String, loader: String?): List<ModrinthProjectHit> =
         modrinth.search(query, mcVersion, loader)
