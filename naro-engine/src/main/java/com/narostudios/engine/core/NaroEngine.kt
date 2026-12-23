@@ -69,7 +69,7 @@ class NaroEngine(
     val downloader = ParallelDownloader(http)
     val assets = AssetManager(paths, downloader)
     val versions = VersionManager(http, paths, downloader, assets, config.maxConcurrentDownloads)
-    val runtimes = JavaRuntimeManager(paths)
+    val runtimes = JavaRuntimeManager(paths, downloader)
     val natives = NativeLibraryManager(context, paths)
     val auth = MicrosoftAuthService(http, config.microsoftClientId, tokenStorage)
     val profiles = ProfileManager(profileStore ?: com.narostudios.engine.profiles.JsonProfileStore(paths), auth)
@@ -101,12 +101,19 @@ class NaroEngine(
         }
     }
 
+    suspend fun downloadJavaRuntime(
+        major: Int,
+        onProgress: suspend (EngineProgress) -> Unit = {},
+    ): JavaRuntimeStatus.Ready = runtimes.downloadAndInstall(major, onProgress)
+
     suspend fun installJavaRuntime(
         major: Int,
         archiveStream: InputStream,
-        isZip: Boolean = false,
+        isZip: Boolean? = null,
         onProgress: (String) -> Unit = {},
-    ): JavaRuntimeStatus.Ready = runtimes.installFromArchive(major, archiveStream, isZip, onProgress)
+    ): JavaRuntimeStatus.Ready = runtimes.installFromArchive(major, archiveStream, isZip, onProgress = onProgress)
+
+    fun removeJavaRuntime(major: Int): Boolean = runtimes.remove(major)
 
     suspend fun beginMicrosoftAuth(): DeviceCodePrompt = auth.requestDeviceCode()
 

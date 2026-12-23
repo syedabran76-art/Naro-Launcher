@@ -24,8 +24,8 @@ Caveat: those tests ran in a *harness*, with hand-written stubs for `org.junit` 
 - Instrumented/UI tests: none written (no emulator available). Lint was not run.
 
 ## Hard blockers (cannot be completed without external input)
-1. **Native engine**: integrated as `:fclengine` but never compiled or run (no NDK/device here). Launch is blocked with an explicit message if the native libraries are not in the APK. See `ENGINE.md`.
-2. **Java runtimes**: Java 8/17/21 arm64 now come from the engine bundle (packaged by `prepare-engine-assets.sh`, unpacked at first launch). Unverified on device. Java 8 and 17 are pinned with SHA-256 (downloaded and hashed). Minecraft 1.20.5+ needs 21.
+1. **Native engine**: `:naro-engine` C11 bridge (`libnaroengine.so`) compiles cleanly for `arm64-v8a`. Real Minecraft gameplay still requires external Android ARM64 GL-to-GLES translation (`libgl4es.so`/`libmobileglues.so`) and Android-adapted LWJGL3 JARs. See `ENGINE.md`.
+2. **Java runtimes**: Java 8, 17, and 21 (`arm64-v8a`, `AngelAuraMC/angelauramc-openjdk-build`, GPL-2.0+CE) are downloaded on user request with SHA-256 verification or imported manually as `.tar.xz`/`.zip` in Tune > Java runtimes (see `RUNTIME.md`).
 3. **Microsoft sign-in**: needs your Entra app registration; see `MICROSOFT_AUTH.md`.
 4. **Forge/NeoForge**: need their installers executed on an on-device JRE; not implemented, shown as unavailable.
 5. **Physical-device testing**: everything runtime-related; see `DEVICE_TEST_PLAN.md`.

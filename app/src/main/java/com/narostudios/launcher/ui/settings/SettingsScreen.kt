@@ -63,7 +63,10 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val notice = MutableStateFlow<Pair<BannerTone, String>?>(null)
     val runtimeBusy = MutableStateFlow<Int?>(null)
+    val runtimeProgress = MutableStateFlow<com.narostudios.engine.core.EngineProgress?>(null)
+    val runtimeRevision = MutableStateFlow(0)
     val backend = NaroEngineBackend.status(c.app)
+    val nativeAudit = NaroEngineBackend.audit(c.app)
 
     fun setWifi(v: Boolean) = viewModelScope.launch { c.settings.setWifiOnly(v) }
     fun setHud(v: Boolean) = viewModelScope.launch { c.settings.setHud(v) }
@@ -73,6 +76,9 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     fun setTouchSensitivity(v: Float) = viewModelScope.launch { c.settings.setTouchSensitivity(v) }
     fun setControlsOpacity(v: Float) = viewModelScope.launch { c.settings.setControlsOpacity(v) }
     fun setControlsScale(v: Float) = viewModelScope.launch { c.settings.setControlsScale(v) }
+    fun setInstanceJavaOverride(instanceId: String, major: Int?) = viewModelScope.launch {
+        c.settings.setInstanceJavaOverride(instanceId, major)
+    }
     fun dismiss() { notice.value = null }
 
     fun setRam(inst: InstanceEntity, mb: Int) = viewModelScope.launch {
@@ -108,22 +114,52 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
 
     fun gameDirPath(inst: InstanceEntity): String = c.paths.instanceDir(inst.id).absolutePath
 
-    fun importRuntime(major: Int, uri: android.net.Uri) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+    fun downloadRuntime(major: Int) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         runtimeBusy.value = major
+        runtimeProgress.value = com.narostudios.engine.core.EngineProgress("Preparing Java $major download")
         try {
-            val name = uri.lastPathSegment.orEmpty().lowercase()
-            val isZip = name.endsWith(".zip")
-            c.app.contentResolver.openInputStream(uri)?.use { stream ->
-                c.runtimeManager.installFromArchive(major, stream, isZip)
-            } ?: error("Could not open selected archive")
-            notice.value = BannerTone.Info to "Java $major ARM64 runtime installed and verified."
+            com.narostudios.launcher.diag.NaroLog.i("Runtime", "Downloading official ARM64 Java $major runtime")
+            c.runtimeManager.downloadAndInstall(major) { p -> runtimeProgress.value = p }
+            com.narostudios.launcher.diag.NaroLog.i("Runtime", "Java $major ARM64 runtime installed and SHA-256 verified")
+            notice.value = BannerTone.Info to "Java $major ARM64 runtime downloaded, SHA-256 verified, and ready."
         } catch (e: Exception) {
-            notice.value = BannerTone.Error to e.userMessage()
+            com.narostudios.launcher.diag.NaroLog.e("Runtime", "Java $major download failed", e)
+            notice.value = BannerTone.Error to "Java $major download failed: ${e.userMessage()}"
+        } finally {
+            runtimeProgress.value = null
+            runtimeBusy.value = null
+            runtimeRevision.value++
         }
-        runtimeBusy.value = null
     }
 
-    fun runtimeStatus(major: Int) = c.runtimeManager.status(major)
+    fun importRuntime(major: Int, uri: android.net.Uri) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        runtimeBusy.value = major
+        runtimeProgress.value = com.narostudios.engine.core.EngineProgress("Importing Java $major archive")
+        try {
+            c.app.contentResolver.openInputStream(uri)?.use { stream ->
+                c.runtimeManager.installFromArchive(major, stream, isZip = null)
+            } ?: error("Could not open selected archive")
+            com.narostudios.launcher.diag.NaroLog.i("Runtime", "Java $major ARM64 runtime imported and validated")
+            notice.value = BannerTone.Info to "Java $major ARM64 runtime imported, validated, and ready."
+        } catch (e: Exception) {
+            com.narostudios.launcher.diag.NaroLog.e("Runtime", "Java $major import failed", e)
+            notice.value = BannerTone.Error to e.userMessage()
+        } finally {
+            runtimeProgress.value = null
+            runtimeBusy.value = null
+            runtimeRevision.value++
+        }
+    }
+
+    fun removeRuntime(major: Int) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val removed = c.runtimeManager.remove(major)
+        com.narostudios.launcher.diag.NaroLog.i("Runtime", "Removed Java $major runtime (existed=$removed)")
+        notice.value = BannerTone.Info to if (removed) "Java $major runtime removed. Game files and accounts were preserved." else "Java $major was not installed."
+        runtimeRevision.value++
+    }
+
+    fun runtimeStatus(major: Int) = c.runtimeManager.exactStatus(major)
+    fun runtimeDistribution(major: Int) = c.runtimeManager.distributionFor(major)
 }
 
 @Composable
@@ -133,7 +169,10 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
     val inst by vm.instance.collectAsState()
     val notice by vm.notice.collectAsState()
     val busy by vm.runtimeBusy.collectAsState()
+    val rtProgress by vm.runtimeProgress.collectAsState()
+    val rtRevision by vm.runtimeRevision.collectAsState()
     val device = vm.device
+    var confirmRemoveJava by remember { mutableStateOf<Int?>(null) }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("Tuning", "Settings") }
@@ -171,7 +210,16 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
         if (i == null) {
             item { Text("Install a version to tune an instance.", color = Naro.PaperDim) }
         } else {
-            item { InstanceTuning(i, device.let { PerformanceProfiles.clampRam(Int.MAX_VALUE, it) }, onRam = { vm.setRam(i, it) }, onPreset = { vm.applyPreset(i, it) }) }
+            item {
+                InstanceTuning(
+                    inst = i,
+                    maxRam = device.let { PerformanceProfiles.clampRam(Int.MAX_VALUE, it) },
+                    javaOverride = settings.javaOverrideFor(i.id),
+                    onRam = { vm.setRam(i, it) },
+                    onPreset = { vm.applyPreset(i, it) },
+                    onJavaOverride = { vm.setInstanceJavaOverride(i.id, it) },
+                )
+            }
         }
         item { SectionLabel("Performance mods") }
         items(SuggestedMods.list, key = { it.slug }) { m ->
@@ -236,29 +284,97 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
         }
 
         item { SectionLabel("Java runtimes (ARM64)") }
+        item {
+            Text(
+                "Official Android ARM64 OpenJDK builds are downloaded on demand with SHA-256 verification (AngelAuraMC, GPLv2+CE) or imported manually (.tar.xz / .zip). Updates preserve your existing runtime until the new one passes validation.",
+                color = Naro.PaperDim,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         items(listOf(8, 17, 21), key = { it }) { major ->
-            val status = vm.runtimeStatus(major)
+            val status = remember(major, rtRevision) { vm.runtimeStatus(major) }
+            val dist = remember(major) { vm.runtimeDistribution(major) }
             val pickJre = androidx.activity.compose.rememberLauncherForActivityResult(
                 androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
             ) { uri -> if (uri != null) vm.importRuntime(major, uri) }
+            val isThisBusy = busy == major
             Panel(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Mono("Java $major")
-                        Text(when (status) {
-                            is RuntimeStatus.Installed -> "ARM64 runtime verified and ready"
-                            is RuntimeStatus.IncompatibleArch -> "Incompatible arch (${status.arch}); ARM64 required"
-                            is RuntimeStatus.Unavailable -> "Not installed — import Android ARM64 .tar.xz or .zip"
-                        }, color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Mono("Java $major")
+                                when (status) {
+                                    is RuntimeStatus.Installed -> Tag("ready", Naro.Lichen)
+                                    is RuntimeStatus.Corrupted -> Tag("corrupted", Naro.Rust)
+                                    is RuntimeStatus.IncompatibleArch -> Tag("wrong arch", Naro.Rust)
+                                    is RuntimeStatus.Unavailable -> Tag("not installed", Naro.PaperDim)
+                                }
+                            }
+                            if (dist != null) {
+                                Text(
+                                    "${dist.minMinecraftHint} · ${com.narostudios.launcher.ui.components.formatBytes(dist.sizeBytes)} download · GPLv2+CE",
+                                    color = Naro.PaperDim,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
                     }
                     when (status) {
-                        is RuntimeStatus.Installed -> Tag("ready", Naro.Lichen)
-                        else -> NaroButton(
-                            if (busy == major) "Importing…" else "Import",
+                        is RuntimeStatus.Installed -> {
+                            val ver = status.detectedVersion ?: dist?.releaseVersion ?: "Java $major"
+                            val sizePart = if (status.sizeBytes > 0L) " · ${com.narostudios.launcher.ui.components.formatBytes(status.sizeBytes)}" else ""
+                            val srcPart = status.source?.let { s -> if (s.startsWith("catalog:")) " · official catalog" else " · manual import" } ?: ""
+                            Text("ARM64 verified: $ver$sizePart$srcPart", color = Naro.Lichen, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        is RuntimeStatus.Corrupted ->
+                            Text("Corrupted: ${status.reason}", color = Naro.Rust, style = MaterialTheme.typography.bodyMedium)
+                        is RuntimeStatus.IncompatibleArch ->
+                            Text("Incompatible architecture (${status.arch}); ARM64 (arm64-v8a) required", color = Naro.Rust, style = MaterialTheme.typography.bodyMedium)
+                        is RuntimeStatus.Unavailable ->
+                            Text("Download the verified ARM64 JRE or import a local .tar.xz / .zip archive.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (isThisBusy) {
+                        val p = rtProgress
+                        val frac = if (p != null && p.total > 0L) (p.current.toFloat() / p.total.toFloat()).coerceIn(0f, 1f) else null
+                        com.narostudios.launcher.ui.components.ProgressStrip(frac)
+                        if (p != null) {
+                            val bytesText = if (p.total > 0L) {
+                                val speed = if (p.bytesPerSecond > 0L) " · ${com.narostudios.launcher.ui.components.formatBytes(p.bytesPerSecond)}/s" else ""
+                                "${p.stage}: ${com.narostudios.launcher.ui.components.formatBytes(p.current)} / ${com.narostudios.launcher.ui.components.formatBytes(p.total)}$speed"
+                            } else p.stage
+                            Mono(bytesText, Naro.PaperDim)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (dist != null) {
+                            val dlLabel = when {
+                                isThisBusy -> "Working…"
+                                status is RuntimeStatus.Installed -> "Update"
+                                status is RuntimeStatus.Corrupted -> "Repair"
+                                else -> "Download"
+                            }
+                            NaroButton(
+                                dlLabel,
+                                { vm.downloadRuntime(major) },
+                                kind = if (status is RuntimeStatus.Installed) ButtonKind.Quiet else ButtonKind.Primary,
+                                enabled = busy == null,
+                            )
+                        }
+                        NaroButton(
+                            "Import",
                             { pickJre.launch(arrayOf("*/*")) },
                             kind = ButtonKind.Quiet,
                             enabled = busy == null,
                         )
+                        if (status !is RuntimeStatus.Unavailable) {
+                            NaroButton(
+                                "Remove",
+                                { confirmRemoveJava = major },
+                                kind = ButtonKind.Danger,
+                                enabled = busy == null,
+                            )
+                        }
                     }
                 }
             }
@@ -275,21 +391,83 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
                         BackendStatus.Ready -> Tag("NARO ENGINE ready", Naro.Lichen)
                         is BackendStatus.Missing -> Banner("NARO ENGINE prerequisites incomplete", b.reason, BannerTone.Warning)
                     }
+                    val audit = vm.nativeAudit
+                    Text("Native runtime audit:", color = Naro.Paper, style = MaterialTheme.typography.labelSmall)
+                    Mono(
+                        "• libnaroengine.so: ${if (audit.engineBridgePresent) "ARM64 ready" else "missing"}",
+                        if (audit.engineBridgePresent) Naro.Lichen else Naro.Rust,
+                    )
+                    Mono(
+                        "• GL-to-GLES translation: ${audit.glTranslationLib?.name ?: "missing (libgl4es / libmobileglues / ANGLE)"}",
+                        if (audit.glTranslationLib != null) Naro.Lichen else Naro.Amber,
+                    )
+                    Mono(
+                        "• Android LWJGL3 JARs: ${if (audit.lwjglAndroidJars.isNotEmpty()) "${audit.lwjglAndroidJars.size} installed" else "missing (runtimes/lwjgl)"}",
+                        if (audit.lwjglAndroidJars.isNotEmpty()) Naro.Lichen else Naro.Amber,
+                    )
+                    Mono(
+                        "• libopenal.so: ${audit.openAlLib?.name ?: "not installed (optional audio)"}",
+                        Naro.PaperDim,
+                    )
+                    if (audit.rejectedNonArm64.isNotEmpty()) {
+                        Mono("• Rejected non-ARM64: ${audit.rejectedNonArm64.joinToString()}", Naro.Rust)
+                    }
                 }
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
+
+    confirmRemoveJava?.let { major ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmRemoveJava = null },
+            title = { Text("Remove Java $major runtime?") },
+            text = { Text("This deletes the ARM64 Java $major runtime files. Other Java runtimes, accounts, worlds, and installed Minecraft versions are preserved.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton({
+                    confirmRemoveJava = null
+                    vm.removeRuntime(major)
+                }) { Text("Remove", color = Naro.Rust) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton({ confirmRemoveJava = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
-private fun InstanceTuning(inst: InstanceEntity, maxRam: Int, onRam: (Int) -> Unit, onPreset: (PerformancePreset) -> Unit) {
+private fun InstanceTuning(
+    inst: InstanceEntity,
+    maxRam: Int,
+    javaOverride: Int?,
+    onRam: (Int) -> Unit,
+    onPreset: (PerformancePreset) -> Unit,
+    onJavaOverride: (Int?) -> Unit,
+) {
     var ram by remember(inst.id, inst.ramMb) { mutableFloatStateOf(inst.ramMb.toFloat()) }
     Panel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(inst.name, style = MaterialTheme.typography.titleMedium, color = Naro.Paper)
             Row { Text("Memory", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("${ram.toInt()} MB") }
             Slider(ram, { ram = it }, valueRange = 512f..maxRam.coerceAtLeast(1024).toFloat(), onValueChangeFinished = { onRam((ram.toInt() / 256) * 256) })
+            Text("Java runtime", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val choices: List<Pair<String, Int?>> = listOf("Auto" to null, "Java 8" to 8, "Java 17" to 17, "Java 21" to 21)
+                choices.forEach { (label, value) ->
+                    NaroButton(
+                        label,
+                        { onJavaOverride(value) },
+                        kind = if (javaOverride == value) ButtonKind.Primary else ButtonKind.Quiet,
+                    )
+                }
+            }
+            Text(
+                if (javaOverride == null) "Auto-selects the lowest installed ARM64 runtime compatible with ${inst.versionId}."
+                else "Pinned to Java $javaOverride for this instance (fails if older than the version requires).",
+                color = Naro.PaperDim,
+                style = MaterialTheme.typography.labelSmall,
+            )
             Text("Presets (writes options.txt)", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
             PerformancePreset.entries.forEach { p ->
                 Row(verticalAlignment = Alignment.CenterVertically) {

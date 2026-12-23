@@ -41,7 +41,9 @@ class InstallWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 else -> c.versionInstaller.installVanilla(version, progress)
             }
             val note = when (val s = c.runtimeManager.status(installed.javaMajor)) {
-                is RuntimeStatus.Unavailable -> " (needs Java ${s.requiredMajor}: not bundled in this build)"
+                is RuntimeStatus.Unavailable -> " (needs Java ${s.requiredMajor}: download in Tune > Java runtimes)"
+                is RuntimeStatus.Corrupted -> " (Java ${s.major} runtime corrupted: repair in Tune > Java runtimes)"
+                is RuntimeStatus.IncompatibleArch -> " (Java ${s.major} is ${s.arch}: ARM64 required)"
                 else -> ""
             }
             c.instances.ensureFor(installed, com.narostudios.launcher.launcher.performance.PerformanceProfiles.recommendedRamMb(c.device))

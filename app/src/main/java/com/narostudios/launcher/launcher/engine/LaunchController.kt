@@ -145,15 +145,17 @@ class LaunchController(
             dir
         }
 
+        val appSettings = settings.settings.first()
         val javaMajor = stage(sid, Stage.CHECK_JAVA) {
             val merged0 = try { installer.loadLocal(installed.id) } catch (e: Exception) {
                 throw NaroException.Blocked(BlockReason.NOT_INSTALLED, "Version files are missing; reinstall ${installed.id}")
             }
             val required = merged0.javaVersion?.majorVersion ?: 8
-            NaroLog.i("Launch", "Version JSON requires Java $required (component ${merged0.javaVersion?.component ?: "n/a"})")
-            val home = runtimes.requireInstalled(required)
+            val override = appSettings.javaOverrideFor(inst.id)
+            NaroLog.i("Launch", "Version JSON requires Java $required (component ${merged0.javaVersion?.component ?: "n/a"}, override=${override ?: "auto"})")
+            val home = runtimes.requireInstalled(required, preferredMajor = override)
             NaroLog.i("Launch", "Java runtime ready: $home")
-            required
+            override ?: required
         }
 
         val merged: VersionJson = stage(sid, Stage.CHECK_FILES) {
@@ -168,8 +170,6 @@ class LaunchController(
             }
             m
         }
-
-        val appSettings = settings.settings.first()
         val (plan, libCount) = stage(sid, Stage.RESOLVE_LIBS) {
             NaroLog.i("Auth", "Profile type: ${account.type}; name '${account.name}'")
             val session = accounts.sessionFor(account)

@@ -46,7 +46,7 @@ class NativeLibraryManager(
         }
 
         val bridge = findArm64("libnaroengine.so")
-        val glLib = findArm64("libgl4es.so", "libgl4es_114.so", "libGL.so", "libGLESv2_angle.so")
+        val glLib = findArm64("libgl4es.so", "libgl4es_114.so", "libmobileglues.so", "libGL.so", "libGLESv2_angle.so")
         val openAl = findArm64("libopenal.so")
 
         val lwjglJars = paths.lwjglDir.walkTopDown()

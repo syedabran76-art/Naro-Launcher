@@ -307,7 +307,7 @@ private fun compat(c: AppContainer, v: InstalledVersionEntity): com.narostudios.
     val st = c.runtimeManager.status(v.javaMajor)
     return com.narostudios.launcher.launcher.versions.VersionCompat.assess(
         v.javaMajor,
-        runtimePinned = st !is com.narostudios.launcher.launcher.runtime.RuntimeStatus.Unavailable,
+        runtimePinned = c.runtimeManager.distributionFor(v.javaMajor) != null || st is com.narostudios.launcher.launcher.runtime.RuntimeStatus.Installed,
         runtimeInstalled = st is com.narostudios.launcher.launcher.runtime.RuntimeStatus.Installed,
         backendReady = com.narostudios.launcher.launcher.engine.NaroEngineBackend.status(c.app) == com.narostudios.launcher.launcher.engine.BackendStatus.Ready,
     )

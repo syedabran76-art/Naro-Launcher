@@ -42,8 +42,25 @@ class DiagnosticsRunnerTest {
 
     @Test fun javaStatesMapToPassWarningFail() {
         val r = run(object : FakeEnv() { override fun java(major: Int) = when (major) { 8 -> JavaState.INSTALLED; 17 -> JavaState.BUNDLED_NOT_UNPACKED; else -> JavaState.NOT_BUNDLED } })
-        assertEquals(CheckStatus.PASS, r.of("java8").status); assertEquals(CheckStatus.WARNING, r.of("java17").status); assertEquals(CheckStatus.FAIL, r.of("java21").status)
-        assertEquals(CheckStatus.FAIL, r.of("java-selected").status)   // selected version needs 21, which is not bundled
+        assertEquals(CheckStatus.PASS, r.of("java8").status)
+        assertEquals(CheckStatus.WARNING, r.of("java17").status)
+        assertEquals(CheckStatus.WARNING, r.of("java21").status) // optional slot is downloadable/importable
+        assertEquals(CheckStatus.FAIL, r.of("java-selected").status) // selected version needs 21, which is missing
+    }
+
+    @Test fun selectedJavaPassesWhenReadyAndFailsWhenCorrupted() {
+        val ok = run(object : FakeEnv() {
+            override fun selectedJavaRequirement() = 17
+            override fun java(major: Int) = if (major == 17) JavaState.INSTALLED else JavaState.NOT_BUNDLED
+        })
+        assertEquals(CheckStatus.PASS, ok.of("java-selected").status)
+
+        val bad = run(object : FakeEnv() {
+            override fun selectedJavaRequirement() = 17
+            override fun java(major: Int) = if (major == 17) JavaState.BUNDLED_NOT_UNPACKED else JavaState.NOT_BUNDLED
+        })
+        assertEquals(CheckStatus.FAIL, bad.of("java-selected").status)
+        assertTrue(bad.of("java-selected").detail.contains("corrupted"))
     }
 
     @Test fun uncheckableThingsAreSkippedNeverPassed() {

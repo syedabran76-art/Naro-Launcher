@@ -27,7 +27,10 @@ data class AppSettings(
     val controlsOpacity: Float = 0.75f,
     val controlsScale: Float = 1.0f,
     val showHotbar: Boolean = true,
-)
+    val javaOverrides: Map<String, Int> = emptyMap(),
+) {
+    fun javaOverrideFor(instanceId: String): Int? = javaOverrides[instanceId]?.takeIf { it > 0 }
+}
 
 class SettingsStore(private val context: Context) {
     private object K {
@@ -43,10 +46,18 @@ class SettingsStore(private val context: Context) {
         val ctrlOpacity = floatPreferencesKey("controls_opacity")
         val ctrlScale = floatPreferencesKey("controls_scale")
         val showHotbar = booleanPreferencesKey("show_hotbar")
+        const val JAVA_OVERRIDE_PREFIX = "java_override:"
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
         val r = RendererBackend.entries.firstOrNull { it.id == p[K.renderer] } ?: RendererBackend.GLES_TRANSLATION
+        val overrides = buildMap {
+            p.asMap().forEach { (key, value) ->
+                if (key.name.startsWith(K.JAVA_OVERRIDE_PREFIX) && value is Int && value > 0) {
+                    put(key.name.removePrefix(K.JAVA_OVERRIDE_PREFIX), value)
+                }
+            }
+        }
         AppSettings(
             selectedAccountUuid = p[K.account],
             selectedInstanceId = p[K.instance],
@@ -60,6 +71,7 @@ class SettingsStore(private val context: Context) {
             controlsOpacity = (p[K.ctrlOpacity] ?: 0.75f).coerceIn(0.1f, 1.0f),
             controlsScale = (p[K.ctrlScale] ?: 1.0f).coerceIn(0.5f, 2.0f),
             showHotbar = p[K.showHotbar] ?: true,
+            javaOverrides = overrides,
         )
     }
 
@@ -79,4 +91,8 @@ class SettingsStore(private val context: Context) {
     suspend fun setControlsOpacity(v: Float) = edit { it[K.ctrlOpacity] = v.coerceIn(0.1f, 1.0f) }
     suspend fun setControlsScale(v: Float) = edit { it[K.ctrlScale] = v.coerceIn(0.5f, 2.0f) }
     suspend fun setShowHotbar(v: Boolean) = edit { it[K.showHotbar] = v }
+    suspend fun setInstanceJavaOverride(instanceId: String, major: Int?) = edit {
+        val k = intPreferencesKey(K.JAVA_OVERRIDE_PREFIX + instanceId)
+        if (major == null || major <= 0) it.remove(k) else it[k] = major
+    }
 }

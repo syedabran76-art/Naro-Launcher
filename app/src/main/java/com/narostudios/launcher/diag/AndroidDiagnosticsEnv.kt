@@ -37,13 +37,19 @@ class AndroidDiagnosticsEnv private constructor(
 
     override fun requiredNativeLibs(): Map<String, Boolean> {
         val dir = File(context.applicationInfo.nativeLibraryDir)
-        return listOf("libnaroengine.so", "libc++_shared.so")
-            .associateWith { File(dir, it).isFile }
+        val audit = com.narostudios.launcher.launcher.engine.NaroEngineBackend.audit(context)
+        return linkedMapOf(
+            "libnaroengine.so" to File(dir, "libnaroengine.so").isFile,
+            "libc++_shared.so" to File(dir, "libc++_shared.so").isFile,
+            "GL-to-GLES translation (libgl4es/libmobileglues/ANGLE)" to (audit.glTranslationLib != null),
+            "Android LWJGL3 JARs" to audit.lwjglAndroidJars.isNotEmpty(),
+        )
     }
 
-    override fun java(major: Int): JavaState = when (c.runtimeManager.status(major)) {
+    override fun java(major: Int): JavaState = when (c.runtimeManager.exactStatus(major)) {
         is RuntimeStatus.Installed -> JavaState.INSTALLED
-        is RuntimeStatus.IncompatibleArch -> JavaState.NOT_BUNDLED
+        is RuntimeStatus.IncompatibleArch -> JavaState.BUNDLED_NOT_UNPACKED
+        is RuntimeStatus.Corrupted -> JavaState.BUNDLED_NOT_UNPACKED
         is RuntimeStatus.Unavailable -> JavaState.NOT_BUNDLED
     }
 
@@ -85,7 +91,8 @@ class AndroidDiagnosticsEnv private constructor(
             val profile = acc?.let { ProfileState(it.type, it.name, it.type != "offline" || OfflineIdentity.isValidName(it.name)) }
             val report = if (ver == null) InstallReport(InstallCheck.NONE_SELECTED, null, emptyList())
             else {
-                val r = c.installValidator.validate(ver.id, deep = false)
+                // Full SHA-1 verification of client jar, libraries, asset index, and asset objects on Dispatchers.IO.
+                val r = c.installValidator.validate(ver.id, deep = true)
                 InstallReport(if (r.state == InstallState.VERIFIED) InstallCheck.VERIFIED else InstallCheck.INCOMPLETE, ver.id, r.problems, r.deep)
             }
             val gl = GlProbe.probeAndCache(c.app)?.let { it.renderer to it.version }

@@ -71,15 +71,40 @@ object DiagnosticsRunner {
         guarded("java", "Java runtimes") {
             for (m in listOf(8, 17, 21)) {
                 val st = env.java(m)
-                add("java$m", "Java $m", when (st) { JavaState.INSTALLED -> CheckStatus.PASS; JavaState.BUNDLED_NOT_UNPACKED -> CheckStatus.WARNING; JavaState.NOT_BUNDLED -> CheckStatus.FAIL },
-                    when (st) { JavaState.INSTALLED -> "Unpacked and ready"; JavaState.BUNDLED_NOT_UNPACKED -> "Bundled; will be unpacked on first launch (or use Tune > Java runtimes)"; JavaState.NOT_BUNDLED -> "Not bundled in this build" })
+                add(
+                    "java$m",
+                    "Java $m",
+                    when (st) {
+                        JavaState.INSTALLED -> CheckStatus.PASS
+                        JavaState.BUNDLED_NOT_UNPACKED -> CheckStatus.WARNING
+                        JavaState.NOT_BUNDLED -> CheckStatus.WARNING
+                    },
+                    when (st) {
+                        JavaState.INSTALLED -> "Verified Android ARM64 runtime installed and ready"
+                        JavaState.BUNDLED_NOT_UNPACKED -> "Needs repair/reinstall (corrupted or incompatible architecture)"
+                        JavaState.NOT_BUNDLED -> "Not installed — download or import Android ARM64 JRE in Tune > Java runtimes"
+                    },
+                )
             }
             val req = env.selectedJavaRequirement()
             if (req == null) add("java-selected", "Selected Java runtime", CheckStatus.SKIPPED, "Skipped: no instance/version is selected")
             else {
-                val st = env.java(listOf(8, 17, 21).firstOrNull { it >= req } ?: req)
-                add("java-selected", "Selected Java runtime", when (st) { JavaState.INSTALLED -> CheckStatus.PASS; JavaState.BUNDLED_NOT_UNPACKED -> CheckStatus.WARNING; JavaState.NOT_BUNDLED -> CheckStatus.FAIL },
-                    "The selected version needs Java $req: " + when (st) { JavaState.INSTALLED -> "a suitable runtime is unpacked"; JavaState.BUNDLED_NOT_UNPACKED -> "a suitable runtime is bundled but not unpacked yet"; JavaState.NOT_BUNDLED -> "no bundled runtime satisfies it" })
+                val chosen = listOf(8, 17, 21).firstOrNull { it >= req } ?: req
+                val st = env.java(chosen)
+                add(
+                    "java-selected",
+                    "Selected Java runtime",
+                    when (st) {
+                        JavaState.INSTALLED -> CheckStatus.PASS
+                        JavaState.BUNDLED_NOT_UNPACKED -> CheckStatus.FAIL
+                        JavaState.NOT_BUNDLED -> CheckStatus.FAIL
+                    },
+                    "The selected version needs Java $req: " + when (st) {
+                        JavaState.INSTALLED -> "verified ARM64 runtime ready (Java $chosen)"
+                        JavaState.BUNDLED_NOT_UNPACKED -> "Java $chosen runtime is corrupted or incompatible architecture"
+                        JavaState.NOT_BUNDLED -> "install Java $chosen in Tune > Java runtimes (ARM64)"
+                    },
+                )
             }
         }
         guarded("gamedir", "Game directory") {

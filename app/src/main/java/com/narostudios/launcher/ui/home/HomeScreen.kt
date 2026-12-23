@@ -188,10 +188,14 @@ fun DownloadRow(d: DownloadEntity, onCancel: () -> Unit, onClear: () -> Unit) {
 /** Live tracker for the newest launch attempt (polls the real stage log) and its final result. */
 @Composable
 private fun LastLaunchCard(container: AppContainer, onOpen: (String) -> Unit) {
-    val s by androidx.compose.runtime.produceState<com.narostudios.launcher.diag.SessionSummary?>(null) {
-        while (true) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.sessions.list().firstOrNull() }
-            kotlinx.coroutines.delay(1000)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val s by androidx.compose.runtime.produceState<com.narostudios.launcher.diag.SessionSummary?>(null, lifecycleOwner) {
+        androidx.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                val latest = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.sessions.list().firstOrNull() }
+                value = latest
+                kotlinx.coroutines.delay(if (latest?.status == com.narostudios.launcher.diag.SessionStatus.RUNNING) 1500L else 5000L)
+            }
         }
     }
     val cur = s ?: return

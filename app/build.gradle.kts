@@ -29,7 +29,8 @@ android {
         versionName = "0.1.0"
         // Pojav-derived runtimes ship arm64 natives only.
         ndk { abiFilters += listOf("arm64-v8a") }
-        buildConfigField("String", "MS_CLIENT_ID", "\"${secret("NARO_MS_CLIENT_ID")}\"")
+        val msClientId = secret("NARO_MS_CLIENT_ID").trim().replace("\"", "").replace("\\", "")
+        buildConfigField("String", "MS_CLIENT_ID", "\"$msClientId\"")
     }
 
     val ksPath = secret("NARO_KEYSTORE_PATH")

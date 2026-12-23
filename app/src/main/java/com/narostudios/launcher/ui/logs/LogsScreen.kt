@@ -92,21 +92,34 @@ class LogsViewModel(private val c: AppContainer, initialSession: String?) : View
     val selected = MutableStateFlow<Set<Int>>(emptySet())       // indices into the *filtered* list's absolute positions
     val message = MutableStateFlow<Pair<BannerTone, String>?>(null)
     private var lastStamp = ""
+    private var initialized = false
+    private val refreshing = java.util.concurrent.atomic.AtomicBoolean(false)
 
     init {
-        refreshSessions()
-        viewModelScope.launch {
-            val latest = sessions.value.firstOrNull()
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = c.sessions.list()
+            sessions.value = loaded
+            val latest = loaded.firstOrNull()
             source.value = when {
-                initialSession != null -> sessions.value.firstOrNull { it.id == initialSession }?.let { LogSource.Session(it.id, describe(it)) } ?: LogSource.LauncherUi
+                initialSession != null -> loaded.firstOrNull { it.id == initialSession }?.let { LogSource.Session(it.id, describe(it)) } ?: LogSource.LauncherUi
                 latest != null -> LogSource.Session(latest.id, describe(latest))
                 else -> LogSource.LauncherUi
             }
+            initialized = true
             reload(force = true)
-            while (isActive) {
-                delay(1000)
-                if (!paused.value) { refreshSessions(); reload(force = false) }
-            }
+        }
+    }
+
+    /** Called by the screen only while Lifecycle is at least STARTED, preventing background polling/ANR churn. */
+    suspend fun pollOnce() {
+        if (!initialized || paused.value) return
+        if (!refreshing.compareAndSet(false, true)) return
+        try {
+            val list = withContext(Dispatchers.IO) { c.sessions.list() }
+            if (list != sessions.value) sessions.value = list
+            reload(force = false)
+        } finally {
+            refreshing.set(false)
         }
     }
 
@@ -121,7 +134,16 @@ class LogsViewModel(private val c: AppContainer, initialSession: String?) : View
         l.firstOrNull { it.id == id }?.let { choose(LogSource.Session(it.id, describe(it))) }
     }
 
-    fun refreshSessions() { viewModelScope.launch { sessions.value = withContext(Dispatchers.IO) { c.sessions.list() } } }
+    fun refreshSessions() {
+        if (!refreshing.compareAndSet(false, true)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                sessions.value = c.sessions.list()
+            } finally {
+                refreshing.set(false)
+            }
+        }
+    }
 
     private fun files(src: LogSource): List<File> = when (src) {
         is LogSource.Session -> listOf(c.sessions.sessionLog(src.id))
@@ -129,16 +151,25 @@ class LogsViewModel(private val c: AppContainer, initialSession: String?) : View
         LogSource.GameProcess -> (1..3).reversed().map { File(c.logsDir, "launcher-game.$it.log") } + File(c.logsDir, "launcher-game.log")
     }
 
-    /** Only re-reads when file sizes changed, so an idle screen costs nothing. */
+    /** Only re-reads when file sizes/timestamps changed; all disk stat calls run on Dispatchers.IO. */
     suspend fun reload(force: Boolean) {
         val src = source.value
-        val stamp = files(src).joinToString { "${it.name}:${it.length()}:${it.lastModified()}" }
-        if (!force && stamp == lastStamp) return
-        lastStamp = stamp
-        entries.value = withContext(Dispatchers.IO) { LogReader.read(files(src)) }
+        val result = withContext(Dispatchers.IO) {
+            val fs = files(src)
+            val stamp = fs.joinToString { "${it.name}:${it.length()}:${it.lastModified()}" }
+            if (!force && stamp == lastStamp) null else stamp to LogReader.read(fs)
+        } ?: return
+        lastStamp = result.first
+        entries.value = result.second
     }
 
-    fun choose(src: LogSource) { source.value = src; selected.value = emptySet(); component.value = null; visibleLimit.value = 500; viewModelScope.launch { reload(true) } }
+    fun choose(src: LogSource) {
+        source.value = src
+        selected.value = emptySet()
+        component.value = null
+        visibleLimit.value = 500
+        viewModelScope.launch { reload(true) }
+    }
 
     fun filtered(): List<LogEntry> {
         val q = query.value.trim()
@@ -160,7 +191,7 @@ class LogsViewModel(private val c: AppContainer, initialSession: String?) : View
             c.sessions.clearAll()
             c.logsDir.listFiles { f -> f.isFile && f.name.startsWith("launcher-") }?.forEach { it.delete() }
             entries.value = emptyList(); selected.value = emptySet(); lastStamp = ""
-            refreshSessions()
+            sessions.value = c.sessions.list()
             message.value = BannerTone.Info to "Logs and launch sessions cleared. New entries will appear as the launcher runs."
         }
     }
@@ -174,6 +205,7 @@ class LogsViewModel(private val c: AppContainer, initialSession: String?) : View
 fun LogsScreen(container: AppContainer, initialSession: String?, onBack: () -> Unit) {
     val vm = naroViewModel(container) { LogsViewModel(it, initialSession) }
     val ctx = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val entries by vm.entries.collectAsState()
@@ -196,6 +228,14 @@ fun LogsScreen(container: AppContainer, initialSession: String?, onBack: () -> U
     val components = remember(entries) { entries.map { it.component }.distinct().sorted() }
     val listState = rememberLazyListState()
     LaunchedEffect(initialSession) { initialSession?.let { vm.openSession(it) } }
+    LaunchedEffect(lifecycleOwner, vm) {
+        androidx.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (isActive) {
+                vm.pollOnce()
+                delay(2000)
+            }
+        }
+    }
 
     LaunchedEffect(shown.size, auto, paused) { if (auto && !paused && shown.isNotEmpty()) listState.scrollToItem(shown.size - 1 + if (hidden > 0) 1 else 0) }
 
