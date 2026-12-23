@@ -51,6 +51,7 @@ class InstallValidatorTest {
                             path = "com/example/lib/1.0/lib-1.0.jar",
                             sha1 = Hashing.sha1(libFile),
                             size = libBytes.size.toLong(),
+                            url = "https://example.invalid/lib-1.0.jar",
                         ),
                     ),
                 ),
