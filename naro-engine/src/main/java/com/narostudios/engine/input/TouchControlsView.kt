@@ -103,8 +103,9 @@ class TouchControlsView(
         textPaint.textSize = 12 * d * profile.scale
 
         for (b in activeButtons) {
+            val act = b.spec.action
             val isOn = held.containsValue(b) ||
-                (b.spec.action is ControlAction.ToggleKey && b.spec.action.glfwKeycode in toggled)
+                (act is ControlAction.ToggleKey && act.glfwKeycode in toggled)
             val paint = when {
                 editMode -> editFill
                 isOn -> pressedFill
