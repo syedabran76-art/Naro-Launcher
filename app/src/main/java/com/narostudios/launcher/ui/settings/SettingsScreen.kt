@@ -336,12 +336,11 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
                     }
                     if (isThisBusy) {
                         val p = rtProgress
-                        val frac = if (p != null && p.total > 0L) (p.current.toFloat() / p.total.toFloat()).coerceIn(0f, 1f) else null
-                        com.narostudios.launcher.ui.components.ProgressStrip(frac)
+                        com.narostudios.launcher.ui.components.ProgressStrip(p?.fraction)
                         if (p != null) {
-                            val bytesText = if (p.total > 0L) {
-                                val speed = if (p.bytesPerSecond > 0L) " · ${com.narostudios.launcher.ui.components.formatBytes(p.bytesPerSecond)}/s" else ""
-                                "${p.stage}: ${com.narostudios.launcher.ui.components.formatBytes(p.current)} / ${com.narostudios.launcher.ui.components.formatBytes(p.total)}$speed"
+                            val bytesText = if (p.bytesTotal > 0L) {
+                                val speed = if (p.speedBps > 0L) " · ${com.narostudios.launcher.ui.components.formatBytes(p.speedBps)}/s" else ""
+                                "${p.stage}: ${com.narostudios.launcher.ui.components.formatBytes(p.bytesDone)} / ${com.narostudios.launcher.ui.components.formatBytes(p.bytesTotal)}$speed"
                             } else p.stage
                             Mono(bytesText, Naro.PaperDim)
                         }
