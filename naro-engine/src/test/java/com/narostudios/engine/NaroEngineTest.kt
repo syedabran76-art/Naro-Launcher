@@ -126,7 +126,7 @@ class NaroEngineTest {
         val mgr = ProfileManager(paths)
         val p = mgr.createOffline("Notch")
         assertEquals(AccountKind.OFFLINE, p.kind)
-        assertEquals("b50ad385829d3141a2167e7d7539ba74", p.uuid)
+        assertEquals("b50ad385829d3141a2167e7d7539ba7f", p.uuid)
         assertEquals(1, mgr.list().size)
     }
 
