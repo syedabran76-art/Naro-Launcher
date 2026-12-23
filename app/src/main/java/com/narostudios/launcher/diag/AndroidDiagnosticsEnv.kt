@@ -43,7 +43,7 @@ class AndroidDiagnosticsEnv private constructor(
 
     override fun java(major: Int): JavaState = when (c.runtimeManager.status(major)) {
         is RuntimeStatus.Installed -> JavaState.INSTALLED
-        is RuntimeStatus.NeedsUnpack -> JavaState.BUNDLED_NOT_UNPACKED
+        is RuntimeStatus.IncompatibleArch -> JavaState.NOT_BUNDLED
         is RuntimeStatus.Unavailable -> JavaState.NOT_BUNDLED
     }
 
