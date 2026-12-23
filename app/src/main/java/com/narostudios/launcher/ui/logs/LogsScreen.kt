@@ -61,6 +61,8 @@ import com.narostudios.launcher.ui.components.ScreenHeader
 import com.narostudios.launcher.ui.components.Tag
 import com.narostudios.launcher.ui.naroViewModel
 import com.narostudios.launcher.ui.theme.Naro
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -229,7 +231,7 @@ fun LogsScreen(container: AppContainer, initialSession: String?, onBack: () -> U
     val listState = rememberLazyListState()
     LaunchedEffect(initialSession) { initialSession?.let { vm.openSession(it) } }
     LaunchedEffect(lifecycleOwner, vm) {
-        androidx.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 vm.pollOnce()
                 delay(2000)

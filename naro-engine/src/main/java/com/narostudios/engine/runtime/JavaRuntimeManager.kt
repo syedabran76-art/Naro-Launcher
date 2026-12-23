@@ -10,7 +10,10 @@ import com.narostudios.engine.downloader.ParallelDownloader
 import com.narostudios.engine.storage.EnginePaths
 import com.narostudios.engine.versions.EngineJson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -184,10 +187,10 @@ class JavaRuntimeManager(
             onProgress(EngineProgress("Downloading Java $major (${dist.releaseVersion})", 0L, dist.sizeBytes))
             val startedAt = System.currentTimeMillis()
             val downloaded = java.util.concurrent.atomic.AtomicLong(0L)
-            kotlinx.coroutines.coroutineScope {
-                val ticker = kotlinx.coroutines.async {
+            coroutineScope {
+                val ticker = async {
                     while (true) {
-                        kotlinx.coroutines.delay(250L)
+                        delay(250L)
                         val done = downloaded.get()
                         val sec = ((System.currentTimeMillis() - startedAt) / 1000.0).coerceAtLeast(0.1)
                         onProgress(EngineProgress("Downloading Java $major (${dist.releaseVersion})", done, dist.sizeBytes, (done / sec).toLong()))

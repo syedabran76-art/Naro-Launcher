@@ -44,6 +44,8 @@ import com.narostudios.launcher.ui.components.Tag
 import com.narostudios.launcher.ui.components.formatBytes
 import com.narostudios.launcher.ui.naroViewModel
 import com.narostudios.launcher.ui.theme.Naro
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -190,7 +192,7 @@ fun DownloadRow(d: DownloadEntity, onCancel: () -> Unit, onClear: () -> Unit) {
 private fun LastLaunchCard(container: AppContainer, onOpen: (String) -> Unit) {
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val s by androidx.compose.runtime.produceState<com.narostudios.launcher.diag.SessionSummary?>(null, lifecycleOwner) {
-        androidx.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 val latest = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.sessions.list().firstOrNull() }
                 value = latest
