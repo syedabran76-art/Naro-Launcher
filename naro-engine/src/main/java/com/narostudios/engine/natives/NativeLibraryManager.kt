@@ -231,19 +231,24 @@ class NativeLibraryManager(
             } else {
                 emptyList()
             }
+            val lwjglJarNames = lwjglJars.map { it.name }.toSet()
+            val missingLwjglJars = LwjglCatalog.requiredMc121Jars.filter { it !in lwjglJarNames }
 
             val lwjglNatives = mutableListOf<File>()
             val seenNames = mutableSetOf<String>()
             for (dir in searchDirs) {
                 if (!dir.isDirectory) continue
                 dir.listFiles()?.forEach { f ->
-                    if (f.isFile && f.name.startsWith("liblwjgl") && f.name.endsWith(".so") && seenNames.add(f.name)) {
+                    val isRequiredNative = f.name.startsWith("liblwjgl") || f.name == "libfreetype.so"
+                    if (f.isFile && isRequiredNative && f.name.endsWith(".so") && seenNames.add(f.name)) {
                         if (ElfInspector.inspect(f).isAndroidArm64) {
                             lwjglNatives += f
                         }
                     }
                 }
             }
+            val lwjglNativeNames = lwjglNatives.map { it.name }.toSet()
+            val missingLwjglNatives = LwjglCatalog.requiredMc121Natives.filter { it !in lwjglNativeNames }
 
             val rejected = mutableListOf<String>()
             userNatives.listFiles()?.filter { it.isFile && it.name.endsWith(".so") }?.forEach { f ->
@@ -261,6 +266,8 @@ class NativeLibraryManager(
                 lwjglNativeLibs = lwjglNatives.sortedBy { it.name },
                 rejectedNonArm64 = rejected,
                 selectedRenderer = preferredRenderer,
+                missingLwjglJars = missingLwjglJars,
+                missingLwjglNatives = missingLwjglNatives,
             )
         }
     }
