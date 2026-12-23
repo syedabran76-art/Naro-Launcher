@@ -148,7 +148,7 @@ class DiagnosticsLogicTest {
         val device = DeviceInfo("Acme", "Phone 1", "14", 34, listOf("arm64-v8a"), 8000, 3000, "3.2", "Mali-G78")
         val r = CrashReportBuilder.build(CrashReportInput(meta, state, "Crashed", null, "process died", CauseAnalysis.UNKNOWN, device, "reason=SIGNALED",
             listOf("out line --accessToken TOPSECRET"), listOf("launcher line"), listOf("native line"), emptyList(), null, 0L))
-        assertTrue(r.contains("Cause: Unknown (not identified)")); assertTrue(r.contains("Last completed stage: Initializing FCL"))
+        assertTrue(r.contains("Cause: Unknown (not identified)")); assertTrue(r.contains("Last completed stage: Initializing NARO ENGINE"))
         assertTrue(r.contains("Minecraft: 1.21.1") && r.contains("Profile type: offline") && r.contains("Mali-G78") && r.contains("arm64-v8a"))
         assertFalse(r.contains("TOPSECRET")); assertTrue(r.contains("Game output")); assertTrue(r.contains("Native engine log"))
     }
