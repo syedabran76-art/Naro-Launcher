@@ -28,11 +28,21 @@ typedef struct {
     float f2;
 } NaroInputEvent;
 
+/**
+ * Returns a retained ANativeWindow* reference, or NULL if detached.
+ * Callers MUST release the returned handle with ANativeWindow_release().
+ */
 ANativeWindow* naro_get_native_window(void);
+uint64_t naro_get_surface_generation(void);
 void naro_get_window_size(int32_t* out_width, int32_t* out_height);
+
 void naro_push_event(const NaroInputEvent* ev);
 int naro_poll_input_event(NaroInputEvent* out_ev);
+void naro_clear_input_queue(void);
 void naro_set_cursor_grabbed(int grabbed);
+
+void naro_set_audio_paused(int paused);
+int naro_is_audio_paused(void);
 
 #ifdef __cplusplus
 }

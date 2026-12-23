@@ -12,7 +12,8 @@ import com.narostudios.engine.libraries.LibraryResolver
 import com.narostudios.engine.logging.EngineLogger
 import com.narostudios.engine.natives.NativeLibraryManager
 import com.narostudios.engine.profiles.GameAuthSession
-import com.narostudios.engine.rendering.RendererBackend
+import com.narostudios.engine.rendering.RendererCatalog
+import com.narostudios.engine.rendering.RendererManager
 import com.narostudios.engine.runtime.JavaRuntimeManager
 import com.narostudios.engine.storage.EnginePaths
 import com.narostudios.engine.versions.RuleEnvironment
@@ -42,8 +43,8 @@ interface LaunchListener {
 
 /**
  * Executes the 12-step NARO ENGINE launch pipeline.
- * Never fakes a launch: if the native bridge, ARM64 JRE, GL translation layer, or Android LWJGL3
- * is missing, fails with an explicit [EngineException.Blocked] reason.
+ * Never fakes a launch: if the native bridge, ARM64 JRE, selected GL renderer, or Android LWJGL3
+ * (JARs + matching ARM64 natives) is missing or fails to load, fails with an explicit error.
  */
 class LaunchPipeline(
     private val context: Context,
@@ -52,6 +53,7 @@ class LaunchPipeline(
     private val runtimes: JavaRuntimeManager,
     private val assets: AssetManager,
     private val natives: NativeLibraryManager,
+    private val renderers: RendererManager,
     private val logger: EngineLogger,
 ) {
     private var bridge: NativeBridge? = null
@@ -76,10 +78,10 @@ class LaunchPipeline(
         }
         val gameDir = paths.instanceDir(config.instanceId).apply { mkdirs() }
 
-        // 2. Validate Java runtime compatibility
+        // 2. Validate Java runtime compatibility (honors per-instance override)
         onStep(LaunchPipelineStep.VALIDATE_JAVA)
         val requiredJava = versionJson.javaVersion?.majorVersion ?: 8
-        runtimes.requireReady(requiredJava)
+        val readyJava = runtimes.requireReady(requiredJava, preferredMajor = config.javaOverride)
 
         // 3. Resolve required libraries
         onStep(LaunchPipelineStep.RESOLVE_LIBRARIES)
@@ -108,25 +110,26 @@ class LaunchPipeline(
             }
         }
 
-        // 5. Prepare native libraries (strict Android ARM64 check)
+        // 5. Prepare native libraries & selected renderer (strict Android ARM64 checks)
         onStep(LaunchPipelineStep.PREPARE_NATIVES)
-        val nativeAudit = natives.audit()
+        val nativeAudit = natives.audit(preferredRenderer = config.renderer)
         if (!nativeAudit.engineBridgePresent) {
             throw EngineException.Blocked(
                 EngineBlockReason.MISSING_NATIVE_BRIDGE,
                 "NARO ENGINE native bridge (libnaroengine.so) is not packaged in this APK.",
             )
         }
-        if (nativeAudit.glTranslationLib == null) {
-            throw EngineException.Blocked(
-                EngineBlockReason.MISSING_GL_TRANSLATION,
-                "No Android ARM64 OpenGL-to-GLES translation library (e.g. libgl4es.so / libGLESv2_angle.so) is installed in ${paths.nativesDir.absolutePath}.",
-            )
-        }
+        renderers.requireReady(config.renderer, natives.appNativeDir())
         if (nativeAudit.lwjglAndroidJars.isEmpty()) {
             throw EngineException.Blocked(
                 EngineBlockReason.MISSING_LWJGL_ANDROID,
                 "Android-adapted LWJGL3 JARs are not installed in ${paths.lwjglDir.absolutePath}. Vanilla desktop LWJGL cannot run on Android.",
+            )
+        }
+        if (!nativeAudit.hasLwjglCoreNative) {
+            throw EngineException.Blocked(
+                EngineBlockReason.MISSING_LWJGL_ANDROID,
+                "Android ARM64 LWJGL3 native library (liblwjgl.so) is missing from ${paths.nativesDir.absolutePath}. Matching JARs and ARM64 .so natives are both required.",
             )
         }
 
@@ -152,11 +155,12 @@ class LaunchPipeline(
             classpath = classpath,
             xmxMb = config.ramMb,
             xmsMb = minOf(512, config.ramMb),
-            extraJvmArgs = runtimes.defaultJvmFlags(requiredJava) + config.extraJvmArgs,
+            extraJvmArgs = runtimes.defaultJvmFlags(readyJava.major) + config.extraJvmArgs,
             width = config.customWidth,
             height = config.customHeight,
             renderer = config.renderer,
             resolutionScale = config.resolutionScale,
+            javaOverride = config.javaOverride,
         )
         val plan = LaunchPlanBuilder.build(versionJson, ctx)
         if (plan.unresolvedVariables.isNotEmpty()) {
@@ -186,16 +190,35 @@ class LaunchPipeline(
         bridge = nb
         isRunning = true
 
-        val javaReady = runtimes.requireReady(plan.javaMajor)
-        val nativeAudit = natives.audit()
-        val glLib = nativeAudit.glTranslationLib
-            ?: run {
-                isRunning = false
-                listener.onExit(-1, "Missing Android ARM64 OpenGL translation library")
-                return
-            }
+        val javaReady = try {
+            runtimes.requireReady(plan.javaMajor, preferredMajor = plan.javaOverride)
+        } catch (t: Throwable) {
+            cleanupBridge(nb)
+            listener.onExit(-1, t.message ?: "Java runtime unavailable")
+            return
+        }
 
-        // 9. Configure environment variables
+        val rendererReady = try {
+            renderers.requireReady(plan.renderer, natives.appNativeDir())
+        } catch (t: Throwable) {
+            cleanupBridge(nb)
+            listener.onExit(-1, t.message ?: "Selected renderer unavailable")
+            return
+        }
+
+        val nativeAudit = natives.audit(preferredRenderer = plan.renderer)
+        if (!nativeAudit.hasLwjglComplete) {
+            cleanupBridge(nb)
+            listener.onExit(
+                -1,
+                "Android LWJGL3 is incomplete (jars=${nativeAudit.lwjglAndroidJars.size}, liblwjgl.so=${nativeAudit.hasLwjglCoreNative}).",
+            )
+            return
+        }
+
+        val glLib = rendererReady.file
+
+        // 9. Configure environment variables for selected renderer & JVM
         listener.onStep(LaunchPipelineStep.CONFIGURE_ENV)
         val libPath = runtimes.buildLibraryPath(javaReady.home, natives.appNativeDir().absolutePath)
         nb.nativeSetEnv("HOME", gameDir.absolutePath)
@@ -203,10 +226,8 @@ class LaunchPipeline(
         nb.nativeSetEnv("TMPDIR", context.cacheDir.absolutePath)
         nb.nativeSetEnv("LD_LIBRARY_PATH", libPath)
         nb.nativeSetEnv("NARO_RENDERER", plan.renderer.id)
-        if (plan.renderer == RendererBackend.GLES_TRANSLATION) {
-            nb.nativeSetEnv("LIBGL_ES", "2")
-            nb.nativeSetEnv("LIBGL_MIPMAP", "3")
-            nb.nativeSetEnv("LIBGL_NORMALIZE", "1")
+        RendererCatalog.envFor(plan.renderer, glLib.name).forEach { (k, v) ->
+            nb.nativeSetEnv(k, v)
         }
 
         nb.nativeAttachSurface(surface, widthPx, heightPx)
@@ -214,15 +235,37 @@ class LaunchPipeline(
 
         // 12. Capture logs and crashes
         listener.onStep(LaunchPipelineStep.CAPTURE_LOGS)
-        nb.nativeRedirectStdio(logFile.absolutePath)
+        val stdioRc = nb.nativeRedirectStdio(logFile.absolutePath)
+        if (stdioRc != 0) {
+            logger.w("Launch", "Failed to redirect stdio to $logFile (rc=$stdioRc)")
+        }
 
-        // 10 & 11. Start and monitor JVM process
+        // 10 & 11. Load renderer/audio libs in strict order, start and monitor JVM process
         Thread({
+            var glHandle = 0L
+            var alHandle = 0L
             try {
                 listener.onStep(LaunchPipelineStep.START_PROCESS)
                 nb.nativeChdir(gameDir.absolutePath)
-                nb.nativeDlopen(glLib.absolutePath)
-                nativeAudit.openAlLib?.let { nb.nativeDlopen(it.absolutePath) }
+
+                glHandle = nb.nativeDlopen(glLib.absolutePath)
+                if (glHandle == 0L) {
+                    val err = nb.nativeGetLastError().ifBlank { "unknown dlopen error" }
+                    throw EngineException.LaunchFailure("Failed to load ${glLib.name}: $err")
+                }
+                logger.i("Launch", "Loaded renderer library: ${glLib.name} (${plan.renderer.displayName})")
+
+                val openAl = nativeAudit.openAlLib
+                if (openAl != null) {
+                    alHandle = nb.nativeDlopen(openAl.absolutePath)
+                    if (alHandle == 0L) {
+                        logger.w("Launch", "Optional audio library failed to load (${openAl.name}): ${nb.nativeGetLastError()}")
+                    } else {
+                        logger.i("Launch", "Loaded OpenAL audio library: ${openAl.name}")
+                    }
+                } else {
+                    logger.i("Launch", "OpenAL (libopenal.so) not installed; game will run without audio")
+                }
 
                 val jliPath = javaReady.libJli?.absolutePath
                     ?: throw EngineException.Blocked(
@@ -238,19 +281,34 @@ class LaunchPipeline(
                     osVersion = Build.VERSION.RELEASE,
                     lwjglJars = nativeAudit.lwjglAndroidJars.map { it.absolutePath },
                     glLibName = glLib.name,
-                    openAlLibPath = nativeAudit.openAlLib?.absolutePath,
+                    openAlLibPath = if (alHandle != 0L) openAl?.absolutePath else null,
                 )
-                logger.i("Launch", "Starting JVM via JLI_Launch (${argv.size} args)")
+                logger.i("Launch", "Starting JVM via JLI_Launch (Java ${javaReady.major}, ${argv.size} args)")
                 listener.onStep(LaunchPipelineStep.MONITOR_PROCESS)
                 val code = nb.nativeLaunchJvm(jliPath, argv.toTypedArray())
-                isRunning = false
-                listener.onExit(code, if (code == 0) null else "JVM exited with code $code")
+                val reason = if (code == 0) null else {
+                    val dlErr = nb.nativeGetLastError()
+                    if (dlErr.isNotBlank()) "JVM exited with code $code ($dlErr)" else "JVM exited with code $code"
+                }
+                listener.onExit(code, reason)
             } catch (t: Throwable) {
-                isRunning = false
                 logger.e("Launch", "JVM launch failed", t)
                 listener.onExit(-1, t.message ?: t.javaClass.simpleName)
+            } finally {
+                if (alHandle != 0L) nb.nativeCloseDl(alHandle)
+                if (glHandle != 0L) nb.nativeCloseDl(glHandle)
+                cleanupBridge(nb)
             }
         }, "naro-engine-jvm").start()
+    }
+
+    private fun cleanupBridge(nb: NativeBridge) {
+        isRunning = false
+        try {
+            nb.release()
+        } finally {
+            if (bridge === nb) bridge = null
+        }
     }
 
     fun resizeSurface(width: Int, height: Int) {
@@ -259,6 +317,14 @@ class LaunchPipeline(
 
     fun detachSurface() {
         bridge?.nativeDetachSurface()
+    }
+
+    fun setAudioPaused(paused: Boolean) {
+        bridge?.nativeSetAudioPaused(paused)
+    }
+
+    fun clearInputQueue() {
+        bridge?.nativeClearInputQueue()
     }
 
     fun inputBridge(): NativeBridge? = bridge

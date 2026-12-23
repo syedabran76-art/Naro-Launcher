@@ -10,6 +10,7 @@ static size_t g_head = 0;
 static size_t g_tail = 0;
 static size_t g_count = 0;
 
+static pthread_mutex_t g_cb_lock = PTHREAD_MUTEX_INITIALIZER;
 static JavaVM* g_vm = NULL;
 static jobject g_callback_obj = NULL;
 static jmethodID g_cursor_cb = NULL;
@@ -41,30 +42,73 @@ int naro_poll_input_event(NaroInputEvent* out_ev) {
     return 1;
 }
 
+void naro_clear_input_queue(void) {
+    pthread_mutex_lock(&g_queue_lock);
+    g_head = 0;
+    g_tail = 0;
+    g_count = 0;
+    pthread_mutex_unlock(&g_queue_lock);
+}
+
 void naro_set_cursor_grabbed(int grabbed) {
-    if (!g_vm || !g_callback_obj || !g_cursor_cb) return;
+    pthread_mutex_lock(&g_cb_lock);
+    JavaVM* vm = g_vm;
+    jobject obj = g_callback_obj;
+    jmethodID cb = g_cursor_cb;
+    if (!vm || !obj || !cb) {
+        pthread_mutex_unlock(&g_cb_lock);
+        return;
+    }
     JNIEnv* env = NULL;
     int attached = 0;
-    if ((*g_vm)->GetEnv(g_vm, (void**)&env, JNI_VERSION_1_6) != JNI_OK) {
-        if ((*g_vm)->AttachCurrentThread(g_vm, &env, NULL) != JNI_OK) return;
+    if ((*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_6) != JNI_OK) {
+        if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) {
+            pthread_mutex_unlock(&g_cb_lock);
+            return;
+        }
         attached = 1;
     }
-    (*env)->CallVoidMethod(env, g_callback_obj, g_cursor_cb, grabbed ? JNI_TRUE : JNI_FALSE);
+    (*env)->CallVoidMethod(env, obj, cb, grabbed ? JNI_TRUE : JNI_FALSE);
     if (attached) {
-        (*g_vm)->DetachCurrentThread(g_vm);
+        (*vm)->DetachCurrentThread(vm);
     }
+    pthread_mutex_unlock(&g_cb_lock);
 }
 
 JNIEXPORT void JNICALL
 Java_com_narostudios_engine_launch_NativeBridge_nativeInitInputCallbacks(
     JNIEnv* env, jobject thiz) {
+    pthread_mutex_lock(&g_cb_lock);
     (*env)->GetJavaVM(env, &g_vm);
     if (g_callback_obj != NULL) {
         (*env)->DeleteGlobalRef(env, g_callback_obj);
+        g_callback_obj = NULL;
     }
     g_callback_obj = (*env)->NewGlobalRef(env, thiz);
     jclass cls = (*env)->GetObjectClass(env, thiz);
     g_cursor_cb = (*env)->GetMethodID(env, cls, "onCursorGrabChanged", "(Z)V");
+    pthread_mutex_unlock(&g_cb_lock);
+}
+
+JNIEXPORT void JNICALL
+Java_com_narostudios_engine_launch_NativeBridge_nativeShutdownInputCallbacks(
+    JNIEnv* env, jobject thiz) {
+    (void)thiz;
+    pthread_mutex_lock(&g_cb_lock);
+    if (g_callback_obj != NULL) {
+        (*env)->DeleteGlobalRef(env, g_callback_obj);
+        g_callback_obj = NULL;
+    }
+    g_cursor_cb = NULL;
+    pthread_mutex_unlock(&g_cb_lock);
+}
+
+JNIEXPORT void JNICALL
+Java_com_narostudios_engine_launch_NativeBridge_nativeClearInputQueue(
+    JNIEnv* env, jobject thiz) {
+    (void)env;
+    (void)thiz;
+    naro_clear_input_queue();
 }
 
 JNIEXPORT void JNICALL

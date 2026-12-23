@@ -17,8 +17,9 @@ data class LaunchPlan(
     val gameArgs: List<String>,
     val classpath: List<String>,
     val unresolvedVariables: Set<String>,
-    val renderer: RendererBackend = RendererBackend.GLES_TRANSLATION,
+    val renderer: RendererBackend = RendererBackend.MOBILEGLUES,
     val resolutionScale: Float = 1.0f,
+    val javaOverride: Int? = null,
 )
 
 data class LaunchContext(
@@ -41,8 +42,9 @@ data class LaunchContext(
     val height: Int? = null,
     val clientId: String = "",
     val xuid: String = "",
-    val renderer: RendererBackend = RendererBackend.GLES_TRANSLATION,
+    val renderer: RendererBackend = RendererBackend.MOBILEGLUES,
     val resolutionScale: Float = 1.0f,
+    val javaOverride: Int? = null,
     val launcherName: String = EngineBrand.NAME,
     val launcherVersion: String = EngineBrand.VERSION,
 )
@@ -121,6 +123,7 @@ object LaunchPlanBuilder {
             unresolvedVariables = unresolved,
             renderer = ctx.renderer,
             resolutionScale = ctx.resolutionScale,
+            javaOverride = ctx.javaOverride,
         )
     }
 }
@@ -151,11 +154,15 @@ object JvmArgBuilder {
             add("-Dos.version=Android-$osVersion")
             add("-Dminecraft.client.jar=$clientJar")
             add("-Dorg.lwjgl.opengl.libname=$glLibName")
-            if (openAlLibPath != null) add("-Dorg.lwjgl.openal.libname=$openAlLibPath")
+            if (openAlLibPath != null) {
+                add("-Dorg.lwjgl.openal.libname=$openAlLibPath")
+            }
             add("-Dorg.lwjgl.system.allocator=system")
+            add("-Dorg.lwjgl.librarypath=$libraryPath")
             add("-Djava.library.path=$libraryPath")
             add("-Dfml.earlyprogresswindow=false")
             add("-Dloader.disable_forked_guis=true")
+            add("-Dnaro.renderer=${plan.renderer.id}")
         }
 
         val passthrough = ArrayList<String>()
@@ -165,23 +172,17 @@ object JvmArgBuilder {
             when {
                 a == "-cp" || a == "-classpath" -> skipNext = true
                 a.startsWith("-Djava.library.path=") -> Unit
+                a.startsWith("-Dorg.lwjgl.librarypath=") -> Unit
                 else -> passthrough += a
             }
         }
 
         val cp = (lwjglJars + gameCp + clientJar).joinToString(":")
-        val pkg = plan.mainClass.substringBeforeLast('.', "")
-        val exports = if (plan.javaMajor > 8 && pkg.isNotEmpty()) {
-            listOf("--add-exports", "$pkg/$pkg=ALL-UNNAMED")
-        } else {
-            emptyList()
-        }
 
         return listOf("${javaHome.absolutePath}/bin/java") +
             systemProps +
             passthrough +
             listOf("-cp", cp) +
-            exports +
             listOf(plan.mainClass) +
             plan.gameArgs
     }

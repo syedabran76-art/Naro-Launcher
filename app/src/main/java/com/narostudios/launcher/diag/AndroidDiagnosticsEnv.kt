@@ -41,8 +41,9 @@ class AndroidDiagnosticsEnv private constructor(
         return linkedMapOf(
             "libnaroengine.so" to File(dir, "libnaroengine.so").isFile,
             "libc++_shared.so" to File(dir, "libc++_shared.so").isFile,
-            "GL-to-GLES translation (libgl4es/libmobileglues/ANGLE)" to (audit.glTranslationLib != null),
+            "GL-to-GLES renderer (libmobileglues/libgl4es/ANGLE)" to (audit.glTranslationLib != null),
             "Android LWJGL3 JARs" to audit.lwjglAndroidJars.isNotEmpty(),
+            "Android LWJGL3 ARM64 native (liblwjgl.so)" to audit.hasLwjglCoreNative,
         )
     }
 

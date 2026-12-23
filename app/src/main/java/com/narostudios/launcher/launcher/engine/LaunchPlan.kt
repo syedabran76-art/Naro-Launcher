@@ -14,8 +14,9 @@ data class LaunchPlan(
     val gameArgs: List<String>,
     val classpath: List<String>,
     val unresolvedVariables: Set<String>,
-    val renderer: String = "gles_translation",
+    val renderer: String = "mobileglues",
     val resolutionScale: Float = 1.0f,
+    val javaOverride: Int? = null,
 )
 
 data class LaunchContext(

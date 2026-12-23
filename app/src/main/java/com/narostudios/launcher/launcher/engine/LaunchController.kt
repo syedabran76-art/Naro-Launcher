@@ -189,24 +189,25 @@ class LaunchController(
             val p = LaunchPlanBuilder.build(merged, ctx).copy(
                 renderer = appSettings.renderer.id,
                 resolutionScale = appSettings.resolutionScale,
+                javaOverride = appSettings.javaOverrideFor(inst.id),
             )
             if (p.unresolvedVariables.isNotEmpty()) throw NaroException.Unsupported("Unresolved launch variables: ${p.unresolvedVariables.joinToString()}")
-            NaroLog.i("Launch", "Resolved ${libs.size} libraries; main class ${p.mainClass}; assets index '${ctx.assetsIndexName}'")
+            NaroLog.i("Launch", "Resolved ${libs.size} libraries; main class ${p.mainClass}; assets index '${ctx.assetsIndexName}'; renderer='${p.renderer}'")
             p to libs.size
         }
 
         val planFile = stage(sid, Stage.PREPARE_NATIVES) {
-            when (val s = NaroEngineBackend.status(context)) {
+            when (val s = NaroEngineBackend.status(context, appSettings.renderer)) {
                 is BackendStatus.Missing -> {
                     val reason = when {
                         s.audit != null && !s.audit.engineBridgePresent -> BlockReason.NO_NATIVE_BACKEND
                         s.audit != null && s.audit.glTranslationLib == null -> BlockReason.MISSING_GL_TRANSLATION
-                        s.audit != null && s.audit.lwjglAndroidJars.isEmpty() -> BlockReason.MISSING_LWJGL_ANDROID
+                        s.audit != null && !s.audit.hasLwjglComplete -> BlockReason.MISSING_LWJGL_ANDROID
                         else -> BlockReason.NO_NATIVE_BACKEND
                     }
                     throw NaroException.Blocked(reason, s.reason)
                 }
-                BackendStatus.Ready -> NaroLog.i("Launch", "NARO ENGINE native libraries ready")
+                BackendStatus.Ready -> NaroLog.i("Launch", "NARO ENGINE native libraries ready (${appSettings.renderer.displayName})")
             }
             val f = File(paths.instanceDir(inst.id), "naro-launch.json")
             f.writeText(NaroJson.encodeToString(LaunchPlan.serializer(), plan))

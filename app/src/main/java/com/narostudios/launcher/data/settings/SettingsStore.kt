@@ -21,7 +21,7 @@ data class AppSettings(
     val reduceMotion: Boolean = false,
     val showPerformanceHud: Boolean = false,
     val globalRamMb: Int = 0,
-    val renderer: RendererBackend = RendererBackend.GLES_TRANSLATION,
+    val renderer: RendererBackend = RendererBackend.MOBILEGLUES,
     val resolutionScale: Float = 1.0f,
     val touchSensitivity: Float = 1.0f,
     val controlsOpacity: Float = 0.75f,
@@ -50,7 +50,7 @@ class SettingsStore(private val context: Context) {
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
-        val r = RendererBackend.entries.firstOrNull { it.id == p[K.renderer] } ?: RendererBackend.GLES_TRANSLATION
+        val r = RendererBackend.fromId(p[K.renderer])
         val overrides = buildMap {
             p.asMap().forEach { (key, value) ->
                 if (key.name.startsWith(K.JAVA_OVERRIDE_PREFIX) && value is Int && value > 0) {

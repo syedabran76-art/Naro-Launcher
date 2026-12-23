@@ -313,8 +313,9 @@ class GameActivity : ComponentActivity() {
             gameArgs = appPlan.gameArgs,
             classpath = appPlan.classpath,
             unresolvedVariables = appPlan.unresolvedVariables,
-            renderer = RendererBackend.entries.firstOrNull { it.id == appPlan.renderer } ?: RendererBackend.GLES_TRANSLATION,
+            renderer = RendererBackend.fromId(appPlan.renderer),
             resolutionScale = appPlan.resolutionScale,
+            javaOverride = appPlan.javaOverride,
         )
 
         watcher = StdoutWatcher(
@@ -459,6 +460,21 @@ class GameActivity : ComponentActivity() {
         startActivity(i)
         finishAndRemoveTask()
         ui.postDelayed({ Process.killProcess(Process.myPid()) }, 400)
+    }
+
+    override fun onPause() {
+        engine.launchPipeline.setAudioPaused(true)
+        engine.launchPipeline.clearInputQueue()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        engine.launchPipeline.setAudioPaused(false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
     }
 
     override fun onDestroy() {

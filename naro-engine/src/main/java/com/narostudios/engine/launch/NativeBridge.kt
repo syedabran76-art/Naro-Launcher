@@ -23,6 +23,17 @@ class NativeBridge(
         }
     }
 
+    fun release() {
+        if (!loaded) return
+        try {
+            nativeClearInputQueue()
+            nativeDetachSurface()
+            nativeShutdownInputCallbacks()
+        } finally {
+            loaded = false
+        }
+    }
+
     /** Called from `naro_input_bridge.c` via JNI. */
     @Suppress("unused")
     fun onCursorGrabChanged(grabbed: Boolean) {
@@ -30,9 +41,13 @@ class NativeBridge(
     }
 
     external fun nativeInitInputCallbacks()
+    external fun nativeShutdownInputCallbacks()
+    external fun nativeClearInputQueue()
     external fun nativeAttachSurface(surface: Surface, width: Int, height: Int)
     external fun nativeResizeSurface(width: Int, height: Int)
     external fun nativeDetachSurface()
+    external fun nativeGetSurfaceGeneration(): Long
+    external fun nativeSetAudioPaused(paused: Boolean)
 
     external fun nativePushKey(keycode: Int, mods: Int, pressed: Boolean)
     external fun nativePushChar(codepoint: Int)
@@ -44,6 +59,8 @@ class NativeBridge(
     external fun nativeSetEnv(key: String, value: String): Int
     external fun nativeChdir(path: String): Int
     external fun nativeDlopen(path: String): Long
+    external fun nativeCloseDl(handle: Long): Int
+    external fun nativeGetLastError(): String
     external fun nativeRedirectStdio(logPath: String): Int
     external fun nativeLaunchJvm(libJliPath: String, args: Array<String>): Int
 }

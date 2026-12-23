@@ -19,6 +19,7 @@ import com.narostudios.engine.logging.EngineLogger
 import com.narostudios.engine.mods.InstalledModArtifact
 import com.narostudios.engine.mods.ModrinthProjectHit
 import com.narostudios.engine.mods.ModrinthService
+import com.narostudios.engine.natives.LwjglImportResult
 import com.narostudios.engine.natives.NativeAuditReport
 import com.narostudios.engine.natives.NativeLibraryManager
 import com.narostudios.engine.profiles.GameAuthSession
@@ -26,6 +27,9 @@ import com.narostudios.engine.profiles.PlayerProfile
 import com.narostudios.engine.profiles.ProfileManager
 import com.narostudios.engine.rendering.GlesCapabilities
 import com.narostudios.engine.rendering.GlesCapabilityProbe
+import com.narostudios.engine.rendering.RendererBackend
+import com.narostudios.engine.rendering.RendererManager
+import com.narostudios.engine.rendering.RendererStatus
 import com.narostudios.engine.runtime.JavaRuntimeManager
 import com.narostudios.engine.runtime.JavaRuntimeStatus
 import com.narostudios.engine.storage.EnginePaths
@@ -71,11 +75,12 @@ class NaroEngine(
     val versions = VersionManager(http, paths, downloader, assets, config.maxConcurrentDownloads)
     val runtimes = JavaRuntimeManager(paths, downloader)
     val natives = NativeLibraryManager(context, paths)
+    val renderers = RendererManager(paths, downloader)
     val auth = MicrosoftAuthService(http, config.microsoftClientId, tokenStorage)
     val profiles = ProfileManager(profileStore ?: com.narostudios.engine.profiles.JsonProfileStore(paths), auth)
     val modrinth = ModrinthService(http, downloader)
     val controls = ControlLayoutStore(paths)
-    val launchPipeline = LaunchPipeline(context, paths, versions, runtimes, assets, natives, logger)
+    val launchPipeline = LaunchPipeline(context, paths, versions, runtimes, assets, natives, renderers, logger)
 
     private var initialized = false
 
@@ -114,6 +119,22 @@ class NaroEngine(
     ): JavaRuntimeStatus.Ready = runtimes.installFromArchive(major, archiveStream, isZip, onProgress = onProgress)
 
     fun removeJavaRuntime(major: Int): Boolean = runtimes.remove(major)
+
+    suspend fun downloadRenderer(
+        backend: RendererBackend,
+        onProgress: suspend (EngineProgress) -> Unit = {},
+    ): RendererStatus.Ready = renderers.downloadAndInstall(backend, onProgress)
+
+    suspend fun importRenderer(
+        backend: RendererBackend,
+        stream: InputStream,
+    ): RendererStatus.Ready = renderers.importLibrary(backend, stream)
+
+    fun removeRenderer(backend: RendererBackend): Boolean = renderers.remove(backend)
+
+    fun importLwjglBundle(stream: InputStream): LwjglImportResult = natives.importLwjglBundle(stream)
+
+    fun removeLwjglBundle(): Boolean = natives.removeLwjglBundle()
 
     suspend fun beginMicrosoftAuth(): DeviceCodePrompt = auth.requestDeviceCode()
 
@@ -160,7 +181,7 @@ class NaroEngine(
 
     fun getInstallationStatus(): EngineInstallationStatus = EngineInstallationStatus(
         installedJavaMajors = runtimes.installedMajors(),
-        nativeAudit = natives.audit(),
+        nativeAudit = natives.audit(config.defaultRenderer),
         glesCapabilities = try { GlesCapabilityProbe.probe() } catch (_: Throwable) { null },
     )
 }

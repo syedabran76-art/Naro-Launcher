@@ -65,6 +65,10 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     val runtimeBusy = MutableStateFlow<Int?>(null)
     val runtimeProgress = MutableStateFlow<com.narostudios.engine.core.EngineProgress?>(null)
     val runtimeRevision = MutableStateFlow(0)
+    val rendererBusy = MutableStateFlow<RendererBackend?>(null)
+    val rendererProgress = MutableStateFlow<com.narostudios.engine.core.EngineProgress?>(null)
+    val lwjglBusy = MutableStateFlow(false)
+    val nativeRevision = MutableStateFlow(0)
     val backend = NaroEngineBackend.status(c.app)
     val nativeAudit = NaroEngineBackend.audit(c.app)
 
@@ -160,6 +164,79 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
 
     fun runtimeStatus(major: Int) = c.runtimeManager.exactStatus(major)
     fun runtimeDistribution(major: Int) = c.runtimeManager.distributionFor(major)
+
+    fun rendererStatus(backend: RendererBackend) = c.naroEngine.renderers.inspect(backend, c.naroEngine.natives.appNativeDir())
+    fun rendererDistribution(backend: RendererBackend) = com.narostudios.engine.rendering.RendererCatalog.forBackend(backend)
+    fun auditFor(renderer: RendererBackend) = NaroEngineBackend.audit(c.app, renderer)
+    fun backendStatusFor(renderer: RendererBackend) = NaroEngineBackend.status(c.app, renderer)
+
+    fun downloadRenderer(backend: RendererBackend) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        rendererBusy.value = backend
+        rendererProgress.value = com.narostudios.engine.core.EngineProgress("Preparing ${backend.displayName}")
+        try {
+            com.narostudios.launcher.diag.NaroLog.i("Renderer", "Downloading ${backend.displayName}")
+            val ready = c.naroEngine.downloadRenderer(backend) { p -> rendererProgress.value = p }
+            com.narostudios.launcher.diag.NaroLog.i("Renderer", "${backend.displayName} installed (${ready.file.name}, ${ready.sizeBytes} bytes)")
+            notice.value = BannerTone.Info to "${backend.displayName} downloaded, SHA-256 verified, and ready."
+        } catch (e: Exception) {
+            com.narostudios.launcher.diag.NaroLog.e("Renderer", "${backend.displayName} download failed", e)
+            notice.value = BannerTone.Error to "${backend.displayName} download failed: ${e.userMessage()}"
+        } finally {
+            rendererProgress.value = null
+            rendererBusy.value = null
+            nativeRevision.value++
+        }
+    }
+
+    fun importRenderer(backend: RendererBackend, uri: android.net.Uri) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        rendererBusy.value = backend
+        rendererProgress.value = com.narostudios.engine.core.EngineProgress("Importing ${backend.displayName}")
+        try {
+            c.app.contentResolver.openInputStream(uri)?.use { stream ->
+                c.naroEngine.importRenderer(backend, stream)
+            } ?: error("Could not open selected file")
+            com.narostudios.launcher.diag.NaroLog.i("Renderer", "Imported ARM64 library for ${backend.displayName}")
+            notice.value = BannerTone.Info to "${backend.displayName} ARM64 library imported and verified."
+        } catch (e: Exception) {
+            com.narostudios.launcher.diag.NaroLog.e("Renderer", "Import failed for ${backend.displayName}", e)
+            notice.value = BannerTone.Error to e.userMessage()
+        } finally {
+            rendererProgress.value = null
+            rendererBusy.value = null
+            nativeRevision.value++
+        }
+    }
+
+    fun removeRenderer(backend: RendererBackend) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val removed = c.naroEngine.removeRenderer(backend)
+        com.narostudios.launcher.diag.NaroLog.i("Renderer", "Removed ${backend.displayName} (existed=$removed)")
+        notice.value = BannerTone.Info to if (removed) "${backend.displayName} removed." else "${backend.displayName} was not installed."
+        nativeRevision.value++
+    }
+
+    fun importLwjglBundle(uri: android.net.Uri) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        lwjglBusy.value = true
+        try {
+            val res = c.app.contentResolver.openInputStream(uri)?.use { stream ->
+                c.naroEngine.importLwjglBundle(stream)
+            } ?: error("Could not open selected archive")
+            com.narostudios.launcher.diag.NaroLog.i("LWJGL", "Imported ${res.jars.size} JARs, ${res.arm64Natives.size} ARM64 .so (skipped ${res.skippedNonArm64.size})")
+            notice.value = BannerTone.Info to "Imported ${res.jars.size} LWJGL JAR(s) and ${res.arm64Natives.size} ARM64 native lib(s)" +
+                if (res.skippedNonArm64.isNotEmpty()) " (skipped ${res.skippedNonArm64.size} non-ARM64)." else "."
+        } catch (e: Exception) {
+            com.narostudios.launcher.diag.NaroLog.e("LWJGL", "LWJGL bundle import failed", e)
+            notice.value = BannerTone.Error to e.userMessage()
+        } finally {
+            lwjglBusy.value = false
+            nativeRevision.value++
+        }
+    }
+
+    fun removeLwjglBundle() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val removed = c.naroEngine.removeLwjglBundle()
+        notice.value = BannerTone.Info to if (removed) "LWJGL3 bundle removed." else "No LWJGL3 bundle was installed."
+        nativeRevision.value++
+    }
 }
 
 @Composable
@@ -171,6 +248,10 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
     val busy by vm.runtimeBusy.collectAsState()
     val rtProgress by vm.runtimeProgress.collectAsState()
     val rtRevision by vm.runtimeRevision.collectAsState()
+    val renBusy by vm.rendererBusy.collectAsState()
+    val renProgress by vm.rendererProgress.collectAsState()
+    val lwjglBusy by vm.lwjglBusy.collectAsState()
+    val nativeRev by vm.nativeRevision.collectAsState()
     val device = vm.device
     var confirmRemoveJava by remember { mutableStateOf<Int?>(null) }
 
@@ -241,15 +322,95 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
         item {
             Panel(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Renderer backend", style = MaterialTheme.typography.titleMedium, color = Naro.Paper)
+                    Text("Renderer backend (ARM64)", style = MaterialTheme.typography.titleMedium, color = Naro.Paper)
                     RendererBackend.entries.forEach { r ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Column(Modifier.weight(1f)) {
-                                Text(r.displayName, color = Naro.Paper, style = MaterialTheme.typography.bodyMedium)
-                                Text(r.description, color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+                        val rStatus = remember(r, nativeRev) { vm.rendererStatus(r) }
+                        val rDist = remember(r) { vm.rendererDistribution(r) }
+                        val pickRenderer = androidx.activity.compose.rememberLauncherForActivityResult(
+                            androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+                        ) { uri -> if (uri != null) vm.importRenderer(r, uri) }
+                        val isThisRenBusy = renBusy == r
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(r.displayName, color = Naro.Paper, style = MaterialTheme.typography.bodyMedium)
+                                        when (rStatus) {
+                                            is com.narostudios.engine.rendering.RendererStatus.Ready -> Tag("ready", Naro.Lichen)
+                                            is com.narostudios.engine.rendering.RendererStatus.IncompatibleArch -> Tag("wrong arch", Naro.Rust)
+                                            is com.narostudios.engine.rendering.RendererStatus.Missing -> Tag("missing", Naro.PaperDim)
+                                        }
+                                    }
+                                    Text("${r.description} (${r.license})", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+                                }
+                                if (settings.renderer == r) Tag("selected", Naro.Lichen)
+                                else NaroButton("Use", { vm.setRenderer(r) }, kind = ButtonKind.Quiet)
                             }
-                            if (settings.renderer == r) Tag("selected", Naro.Lichen)
-                            else NaroButton("Use", { vm.setRenderer(r) }, kind = ButtonKind.Quiet)
+                            if (isThisRenBusy) {
+                                val p = renProgress
+                                com.narostudios.launcher.ui.components.ProgressStrip(p?.fraction)
+                                if (p != null) {
+                                    val bytesText = if (p.bytesTotal > 0L) {
+                                        val speed = if (p.speedBps > 0L) " · ${com.narostudios.launcher.ui.components.formatBytes(p.speedBps)}/s" else ""
+                                        "${p.stage}: ${com.narostudios.launcher.ui.components.formatBytes(p.bytesDone)} / ${com.narostudios.launcher.ui.components.formatBytes(p.bytesTotal)}$speed"
+                                    } else p.stage
+                                    Mono(bytesText, Naro.PaperDim)
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (rDist != null) {
+                                    NaroButton(
+                                        when {
+                                            isThisRenBusy -> "Working…"
+                                            rStatus is com.narostudios.engine.rendering.RendererStatus.Ready -> "Update"
+                                            else -> "Download"
+                                        },
+                                        { vm.downloadRenderer(r) },
+                                        kind = if (rStatus is com.narostudios.engine.rendering.RendererStatus.Ready) ButtonKind.Quiet else ButtonKind.Primary,
+                                        enabled = renBusy == null,
+                                    )
+                                }
+                                NaroButton(
+                                    "Import .so/.apk",
+                                    { pickRenderer.launch(arrayOf("*/*")) },
+                                    kind = ButtonKind.Quiet,
+                                    enabled = renBusy == null,
+                                )
+                                if (rStatus !is com.narostudios.engine.rendering.RendererStatus.Missing) {
+                                    NaroButton(
+                                        "Remove",
+                                        { vm.removeRenderer(r) },
+                                        kind = ButtonKind.Danger,
+                                        enabled = renBusy == null,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val pickLwjgl = androidx.activity.compose.rememberLauncherForActivityResult(
+                        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+                    ) { uri -> if (uri != null) vm.importLwjglBundle(uri) }
+                    val curAudit = remember(nativeRev, settings.renderer) { vm.auditFor(settings.renderer) }
+                    Text("Android LWJGL3 bundle (BSD-3-Clause)", style = MaterialTheme.typography.titleMedium, color = Naro.Paper)
+                    Text(
+                        "JARs: ${curAudit.lwjglAndroidJars.size} · ARM64 liblwjgl.so: ${if (curAudit.hasLwjglCoreNative) "ready" else "missing"} · OpenAL: ${if (curAudit.openAlLib != null) "ready" else "optional/missing"}",
+                        color = if (curAudit.hasLwjglComplete) Naro.Lichen else Naro.Amber,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NaroButton(
+                            if (lwjglBusy) "Importing…" else "Import LWJGL3 .zip",
+                            { pickLwjgl.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                            kind = ButtonKind.Quiet,
+                            enabled = !lwjglBusy,
+                        )
+                        if (curAudit.lwjglAndroidJars.isNotEmpty() || curAudit.lwjglNativeLibs.isNotEmpty()) {
+                            NaroButton(
+                                "Remove",
+                                vm::removeLwjglBundle,
+                                kind = ButtonKind.Danger,
+                                enabled = !lwjglBusy,
+                            )
                         }
                     }
                     Row { Text("Resolution scale", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("${(settings.resolutionScale * 100).toInt()}%") }
@@ -386,23 +547,28 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
                     Mono("NARO Launcher ${BuildConfig.VERSION_NAME}")
                     Mono("${EngineBrand.NAME} ${EngineBrand.VERSION} · ${EngineBrand.PRODUCT_LINE}")
                     Text("Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
-                    when (val b = vm.backend) {
+                    val curBackend = remember(nativeRev, settings.renderer) { vm.backendStatusFor(settings.renderer) }
+                    when (curBackend) {
                         BackendStatus.Ready -> Tag("NARO ENGINE ready", Naro.Lichen)
-                        is BackendStatus.Missing -> Banner("NARO ENGINE prerequisites incomplete", b.reason, BannerTone.Warning)
+                        is BackendStatus.Missing -> Banner("NARO ENGINE prerequisites incomplete", curBackend.reason, BannerTone.Warning)
                     }
-                    val audit = vm.nativeAudit
-                    Text("Native runtime audit:", color = Naro.Paper, style = MaterialTheme.typography.labelSmall)
+                    val audit = remember(nativeRev, settings.renderer) { vm.auditFor(settings.renderer) }
+                    Text("Native runtime audit (${settings.renderer.displayName}):", color = Naro.Paper, style = MaterialTheme.typography.labelSmall)
                     Mono(
                         "• libnaroengine.so: ${if (audit.engineBridgePresent) "ARM64 ready" else "missing"}",
                         if (audit.engineBridgePresent) Naro.Lichen else Naro.Rust,
                     )
                     Mono(
-                        "• GL-to-GLES translation: ${audit.glTranslationLib?.name ?: "missing (libgl4es / libmobileglues / ANGLE)"}",
+                        "• Renderer lib: ${audit.glTranslationLib?.name ?: "missing (${settings.renderer.candidateLibNames.joinToString()})"}",
                         if (audit.glTranslationLib != null) Naro.Lichen else Naro.Amber,
                     )
                     Mono(
                         "• Android LWJGL3 JARs: ${if (audit.lwjglAndroidJars.isNotEmpty()) "${audit.lwjglAndroidJars.size} installed" else "missing (runtimes/lwjgl)"}",
                         if (audit.lwjglAndroidJars.isNotEmpty()) Naro.Lichen else Naro.Amber,
+                    )
+                    Mono(
+                        "• LWJGL3 ARM64 native (liblwjgl.so): ${if (audit.hasLwjglCoreNative) "ARM64 ready (${audit.lwjglNativeLibs.size} libs)" else "missing (runtimes/natives)"}",
+                        if (audit.hasLwjglCoreNative) Naro.Lichen else Naro.Amber,
                     )
                     Mono(
                         "• libopenal.so: ${audit.openAlLib?.name ?: "not installed (optional audio)"}",

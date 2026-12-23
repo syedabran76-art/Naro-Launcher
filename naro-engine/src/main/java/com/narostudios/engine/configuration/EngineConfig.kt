@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class EngineConfig(
     val microsoftClientId: String = "",
-    val defaultRenderer: RendererBackend = RendererBackend.GLES_TRANSLATION,
+    val defaultRenderer: RendererBackend = RendererBackend.MOBILEGLUES,
     val resolutionScale: Float = 1.0f,
     val touchSensitivity: Float = 1.0f,
     val controlsOpacity: Float = 0.75f,
@@ -32,8 +32,9 @@ data class GameLaunchConfig(
     val versionId: String,
     val ramMb: Int = 2048,
     val extraJvmArgs: List<String> = emptyList(),
-    val renderer: RendererBackend = RendererBackend.GLES_TRANSLATION,
+    val renderer: RendererBackend = RendererBackend.MOBILEGLUES,
     val resolutionScale: Float = 1.0f,
     val customWidth: Int? = null,
     val customHeight: Int? = null,
+    val javaOverride: Int? = null,
 )

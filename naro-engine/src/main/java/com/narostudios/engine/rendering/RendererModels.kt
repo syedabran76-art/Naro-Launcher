@@ -10,22 +10,43 @@ enum class RendererBackend(
     val id: String,
     val displayName: String,
     val description: String,
+    val candidateLibNames: List<String>,
+    val license: String,
 ) {
+    MOBILEGLUES(
+        id = "mobileglues",
+        displayName = "MobileGlues (Recommended)",
+        description = "OpenGL 4.x / 3.3 Core over OpenGL ES 3.2. Best default for Minecraft 1.17–1.21+ on Mali-G57 / Android 16.",
+        candidateLibNames = listOf("libmobileglues.so"),
+        license = "LGPL-2.1",
+    ),
     GLES_TRANSLATION(
         id = "gles_translation",
-        displayName = "OpenGL-over-GLES (GL4ES)",
-        description = "Translates desktop OpenGL calls to Android OpenGL ES 2/3.",
+        displayName = "GL4ES (Legacy OpenGL 2.1)",
+        description = "Translates OpenGL 2.1 calls to OpenGL ES 2/3. Best for Minecraft 1.8–1.16.5 or fallback.",
+        candidateLibNames = listOf("libgl4es.so", "libgl4es_114.so"),
+        license = "MIT",
     ),
     ANGLE_GLES3(
         id = "angle_gles3",
         displayName = "ANGLE (Vulkan / GLES3)",
-        description = "Uses ANGLE OpenGL ES implementation when bundled.",
+        description = "Uses a user-supplied Android ARM64 ANGLE OpenGL ES implementation.",
+        candidateLibNames = listOf("libGLESv2_angle.so"),
+        license = "BSD-3-Clause",
     ),
     CUSTOM_GL(
         id = "custom_gl",
         displayName = "Custom libGL",
         description = "Uses a user-provided Android ARM64 libGL.so in runtimes/natives.",
-    ),
+        candidateLibNames = listOf("libGL.so"),
+        license = "User-supplied",
+    );
+
+    companion object {
+        val DEFAULT: RendererBackend = MOBILEGLUES
+        fun fromId(id: String?): RendererBackend =
+            entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
 }
 
 data class GlesCapabilities(
@@ -34,7 +55,10 @@ data class GlesCapabilities(
     val version: String,
     val maxTextureSize: Int,
     val extensions: Set<String>,
-)
+) {
+    val supportsGles3: Boolean
+        get() = version.contains("OpenGL ES 3.") || version.contains("OpenGL ES 3 ")
+}
 
 /**
  * Probes the device's real OpenGL ES capabilities via EGL14 pbuffer context.

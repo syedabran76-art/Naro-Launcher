@@ -1,0 +1,221 @@
+package com.narostudios.engine
+
+import com.narostudios.engine.core.CompatibilityAdvisor
+import com.narostudios.engine.core.EngineBlockReason
+import com.narostudios.engine.core.EngineException
+import com.narostudios.engine.core.LoaderSupportLevel
+import com.narostudios.engine.downloader.ParallelDownloader
+import com.narostudios.engine.launch.JvmArgBuilder
+import com.narostudios.engine.launch.LaunchPlan
+import com.narostudios.engine.natives.NativeLibraryManager
+import com.narostudios.engine.rendering.RendererBackend
+import com.narostudios.engine.rendering.RendererCatalog
+import com.narostudios.engine.rendering.RendererManager
+import com.narostudios.engine.rendering.RendererStatus
+import com.narostudios.engine.storage.EnginePaths
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class RendererAndExecutionTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private fun newPaths(): EnginePaths = EnginePaths(tmp.newFolder("files"), tmp.newFolder("cache"))
+
+    private fun elfBytes(is64Bit: Boolean = true, machine: Int = 183): ByteArray {
+        val bytes = ByteArray(64)
+        bytes[0] = 0x7F
+        bytes[1] = 'E'.code.toByte()
+        bytes[2] = 'L'.code.toByte()
+        bytes[3] = 'F'.code.toByte()
+        bytes[4] = if (is64Bit) 2 else 1
+        bytes[5] = 1
+        bytes[18] = (machine and 0xFF).toByte()
+        bytes[19] = ((machine ushr 8) and 0xFF).toByte()
+        return bytes
+    }
+
+    private fun apkWithLib(entryPath: String, data: ByteArray): ByteArray {
+        val bos = ByteArrayOutputStream()
+        ZipOutputStream(bos).use { zip ->
+            zip.putNextEntry(ZipEntry(entryPath))
+            zip.write(data)
+            zip.closeEntry()
+        }
+        return bos.toByteArray()
+    }
+
+    @Test
+    fun mobileGluesIsDefaultAndCatalogEntryIsVerified() {
+        assertEquals(RendererBackend.MOBILEGLUES, RendererBackend.DEFAULT)
+        assertEquals(RendererBackend.MOBILEGLUES, RendererBackend.fromId(null))
+        assertEquals(RendererBackend.MOBILEGLUES, RendererBackend.fromId("unknown_renderer"))
+        assertEquals(RendererBackend.GLES_TRANSLATION, RendererBackend.fromId("gles_translation"))
+
+        val mg = RendererCatalog.forBackend(RendererBackend.MOBILEGLUES)
+        assertNotNull(mg)
+        assertEquals("2.0.1.1", mg!!.releaseVersion)
+        assertEquals("LGPL-2.1", mg.license)
+        assertEquals("libmobileglues.so", mg.targetLibName)
+        assertEquals("lib/arm64-v8a/libmobileglues.so", mg.archiveEntryPath)
+        assertEquals(64, mg.sha256.length)
+        assertTrue(mg.downloadUrl.startsWith("https://github.com/MobileGL-Dev/MobileGlues-release/"))
+    }
+
+    @Test
+    fun rendererEnvVarsMatchEachBackend() {
+        val mg = RendererCatalog.envFor(RendererBackend.MOBILEGLUES, "libmobileglues.so")
+        assertEquals("3", mg["LIBGL_ES"])
+        assertEquals("libmobileglues.so", mg["NARO_GL_LIB"])
+
+        val gl4es = RendererCatalog.envFor(RendererBackend.GLES_TRANSLATION, "libgl4es.so")
+        assertEquals("2", gl4es["LIBGL_ES"])
+        assertEquals("1", gl4es["LIBGL_NORMALIZE"])
+
+        val angle = RendererCatalog.envFor(RendererBackend.ANGLE_GLES3, "libGLESv2_angle.so")
+        assertEquals("android", angle["EGL_PLATFORM"])
+    }
+
+    @Test
+    fun rendererManagerImportsApkRejectsWrongArchPreservesOnFailedUpdateAndRemoves() = runTest {
+        val paths = newPaths()
+        val mgr = RendererManager(paths, ParallelDownloader(OkHttpClient()))
+
+        // Initially missing
+        assertTrue(mgr.inspect(RendererBackend.MOBILEGLUES) is RendererStatus.Missing)
+
+        // Import valid ARM64 libmobileglues.so from APK archive
+        val apk = apkWithLib("lib/arm64-v8a/libmobileglues.so", elfBytes(machine = 183))
+        val ready = mgr.importLibrary(RendererBackend.MOBILEGLUES, ByteArrayInputStream(apk))
+        assertEquals("libmobileglues.so", ready.file.name)
+        assertTrue(mgr.inspect(RendererBackend.MOBILEGLUES) is RendererStatus.Ready)
+
+        // Failed update with x86_64 must reject AND preserve existing healthy ARM64 lib
+        var rejected = false
+        try {
+            mgr.importLibrary(RendererBackend.MOBILEGLUES, ByteArrayInputStream(elfBytes(machine = 62)))
+        } catch (e: EngineException.Blocked) {
+            rejected = e.reason == EngineBlockReason.INCOMPATIBLE_ARCHITECTURE
+        }
+        assertTrue("Expected x86_64 renderer import to be rejected", rejected)
+        assertTrue(mgr.inspect(RendererBackend.MOBILEGLUES) is RendererStatus.Ready)
+
+        // Remove leaves other dirs untouched
+        assertTrue(mgr.remove(RendererBackend.MOBILEGLUES))
+        assertFalse(mgr.remove(RendererBackend.MOBILEGLUES))
+        assertTrue(mgr.inspect(RendererBackend.MOBILEGLUES) is RendererStatus.Missing)
+    }
+
+    @Test
+    fun nativeAuditRequiresBothLwjglJarsAndArm64LibLwjglSo() {
+        val paths = newPaths()
+        val appLibDir = tmp.newFolder("appLibs")
+        File(appLibDir, "libnaroengine.so").writeBytes(elfBytes(machine = 183))
+        File(paths.nativesDir, "libmobileglues.so").writeBytes(elfBytes(machine = 183))
+        File(paths.nativesDir, "bad_x86.so").writeBytes(elfBytes(machine = 62))
+        File(paths.lwjglDir, "lwjgl.jar").writeBytes("jar".toByteArray())
+
+        // JARs without liblwjgl.so MUST NOT report complete
+        val incomplete = NativeLibraryManager.auditDirs(
+            searchDirs = listOf(appLibDir, paths.nativesDir),
+            userNatives = paths.nativesDir,
+            lwjglDir = paths.lwjglDir,
+            preferredRenderer = RendererBackend.MOBILEGLUES,
+        )
+        assertTrue(incomplete.engineBridgePresent)
+        assertNotNull(incomplete.glTranslationLib)
+        assertFalse(incomplete.hasLwjglCoreNative)
+        assertFalse(incomplete.hasLwjglComplete)
+        assertFalse(incomplete.canLaunchMinecraftGraphics)
+        assertEquals(listOf("bad_x86.so (x86_64)"), incomplete.rejectedNonArm64)
+
+        // Wrong renderer selected (GL4ES) must report missing even though MobileGlues is present
+        val wrongRenderer = NativeLibraryManager.auditDirs(
+            searchDirs = listOf(appLibDir, paths.nativesDir),
+            userNatives = paths.nativesDir,
+            lwjglDir = paths.lwjglDir,
+            preferredRenderer = RendererBackend.GLES_TRANSLATION,
+        )
+        assertNull(wrongRenderer.glTranslationLib)
+
+        // Adding ARM64 liblwjgl.so + libopenal.so completes the audit
+        File(paths.nativesDir, "liblwjgl.so").writeBytes(elfBytes(machine = 183))
+        File(paths.nativesDir, "libopenal.so").writeBytes(elfBytes(machine = 183))
+        val complete = NativeLibraryManager.auditDirs(
+            searchDirs = listOf(appLibDir, paths.nativesDir),
+            userNatives = paths.nativesDir,
+            lwjglDir = paths.lwjglDir,
+            preferredRenderer = RendererBackend.MOBILEGLUES,
+        )
+        assertTrue(complete.hasLwjglComplete)
+        assertTrue(complete.canLaunchMinecraftGraphics)
+        assertNotNull(complete.openAlLib)
+    }
+
+    @Test
+    fun compatibilityAdvisorReportsHonestLoaderAndRuntimeRecommendations() {
+        val mc121 = CompatibilityAdvisor.assess("1.21", "vanilla", 21)
+        assertEquals(21, mc121.recommendedJavaMajor)
+        assertEquals(RendererBackend.MOBILEGLUES, mc121.recommendedRenderer)
+        assertEquals(LoaderSupportLevel.SUPPORTED_PIPELINE, mc121.supportLevel)
+
+        val mc112 = CompatibilityAdvisor.assess("1.12.2", "vanilla", 8)
+        assertEquals(8, mc112.recommendedJavaMajor)
+        assertEquals(RendererBackend.GLES_TRANSLATION, mc112.recommendedRenderer)
+
+        val fabric = CompatibilityAdvisor.assess("1.20.4", "fabric", 17)
+        assertEquals(17, fabric.recommendedJavaMajor)
+        assertEquals(LoaderSupportLevel.SUPPORTED_PIPELINE, fabric.supportLevel)
+
+        val forge = CompatibilityAdvisor.assess("1.20.1", "forge", 17)
+        assertEquals(LoaderSupportLevel.INSTALLER_PENDING, forge.supportLevel)
+    }
+
+    @Test
+    fun jvmArgBuilderSetsLwjglLibraryPathAndRendererWithoutSpuriousExports() {
+        val plan = LaunchPlan(
+            javaMajor = 21,
+            mainClass = "net.minecraft.client.main.Main",
+            jvmArgs = listOf("-Xmx2048M", "-Djava.library.path=/old/path", "-cp", "/old/cp"),
+            gameArgs = listOf("--version", "1.21"),
+            classpath = listOf("/libs/a.jar", "/versions/1.21/1.21.jar"),
+            unresolvedVariables = emptySet(),
+            renderer = RendererBackend.MOBILEGLUES,
+            javaOverride = 21,
+        )
+        val argv = JvmArgBuilder.buildFinalArgv(
+            plan = plan,
+            javaHome = File("/runtimes/jre21"),
+            libraryPath = "/runtimes/natives:/app/lib/arm64",
+            tmpDir = "/cache",
+            gameDir = File("/game"),
+            osVersion = "16",
+            lwjglJars = listOf("/runtimes/lwjgl/lwjgl.jar"),
+            glLibName = "libmobileglues.so",
+            openAlLibPath = "/runtimes/natives/libopenal.so",
+        )
+        assertTrue(argv.contains("-Dorg.lwjgl.opengl.libname=libmobileglues.so"))
+        assertTrue(argv.contains("-Dorg.lwjgl.openal.libname=/runtimes/natives/libopenal.so"))
+        assertTrue(argv.contains("-Dorg.lwjgl.librarypath=/runtimes/natives:/app/lib/arm64"))
+        assertTrue(argv.contains("-Dnaro.renderer=mobileglues"))
+        assertFalse(argv.contains("-Djava.library.path=/old/path"))
+        assertFalse(argv.contains("--add-exports"))
+
+        val cpIdx = argv.indexOf("-cp")
+        assertTrue(cpIdx > 0)
+        assertEquals("/runtimes/lwjgl/lwjgl.jar:/libs/a.jar:/versions/1.21/1.21.jar", argv[cpIdx + 1])
+    }
+}
