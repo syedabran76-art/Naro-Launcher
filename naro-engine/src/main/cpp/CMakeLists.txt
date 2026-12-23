@@ -9,6 +9,8 @@ add_library(
     SHARED
     naro_surface_bridge.c
     naro_input_bridge.c
+    naro_egl_bridge.c
+    naro_glfw_bridge.c
     naro_jre_bridge.c
 )
 

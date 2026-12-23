@@ -33,6 +33,49 @@ static int g_log_running = 0;
 
 static pthread_mutex_t g_err_lock = PTHREAD_MUTEX_INITIALIZER;
 static char g_last_dl_error[512] = {0};
+static float g_screen_dpi = 320.0f;
+
+void naro_set_screen_dpi(float dpi) {
+    if (dpi > 0.0f) {
+        g_screen_dpi = dpi;
+    }
+}
+
+float naro_get_screen_dpi(void) {
+    return g_screen_dpi;
+}
+
+JNIEXPORT void JNICALL
+Java_com_narostudios_engine_launch_NativeBridge_nativeRegisterRendererHandle(
+    JNIEnv* env, jobject thiz, jlong handle, jint esVersionHint) {
+    (void)env;
+    (void)thiz;
+    naro_set_renderer_handle((void*)(uintptr_t)handle, (int)esVersionHint);
+}
+
+JNIEXPORT void JNICALL
+Java_com_narostudios_engine_launch_NativeBridge_nativeSetScreenDpi(
+    JNIEnv* env, jobject thiz, jfloat dpi) {
+    (void)env;
+    (void)thiz;
+    naro_set_screen_dpi((float)dpi);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_narostudios_engine_launch_NativeBridge_nativeIsEglReady(
+    JNIEnv* env, jobject thiz) {
+    (void)env;
+    (void)thiz;
+    return naro_egl_is_ready() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_narostudios_engine_launch_NativeBridge_nativeShutdownGraphics(
+    JNIEnv* env, jobject thiz) {
+    (void)env;
+    (void)thiz;
+    naro_egl_terminate();
+}
 
 static void record_dl_error(const char* prefix, const char* path, const char* err) {
     pthread_mutex_lock(&g_err_lock);

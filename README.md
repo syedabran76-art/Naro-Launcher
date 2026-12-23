@@ -15,8 +15,8 @@ An original Android launcher for Minecraft: Java Edition, powered by **NARO ENGI
 | Profiles & Auth | Offline profiles with vanilla-compatible UUIDv3. Microsoft OAuth2 device-code -> Xbox Live -> XSTS -> Minecraft Services (needs `NARO_MS_CLIENT_ID`). Tokens encrypted with Android Keystore. |
 | Style | Skin and cape import with dimension validation, legacy 64x32 conversion, flat texture preview, slim/classic, Mojang skin upload and cape activation for Microsoft profiles. |
 | Mods | Modrinth v2 search, compatibility filtering (version + loader), transitive required-dependency resolution, SHA-512 verification. |
-| Input & Rendering | Customizable drag-to-edit touch layout, hotbar 1–9 strip, virtual keyboard (IME), gamepad/joystick support, resolution scaling, renderer backend selection, performance HUD. |
-| Runtimes | Android ARM64 Java 8/17/21 runtime detection, ELF64 architecture verification, and `.tar.xz`/`.zip` archive import in **Tune > Java runtimes (ARM64)**. |
+| Input & Rendering | Customizable drag-to-edit touch layout, hotbar 1–9 strip, virtual keyboard (IME), gamepad/joystick support, resolution scaling, MobileGlues (default GLES 3.2) / GL4ES / ANGLE / Custom GL, C11 EGL + GLFW bridge, performance HUD. |
+| Runtimes & LWJGL3 | On-demand SHA-256 download or `.tar.xz`/`.zip` import for Android ARM64 Java 8/17/21, MobileGlues V2.0.1.1, and Android LWJGL 3.3.3 (8 JARs + 8 ARM64 `.so` libs including OpenAL Soft) in **Tune**. |
 
 ## Build
 Requires JDK 17, Android SDK (platform 35), NDK 27.0.12077973, and CMake 3.22.1.

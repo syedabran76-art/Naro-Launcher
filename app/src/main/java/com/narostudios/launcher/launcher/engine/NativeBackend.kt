@@ -33,10 +33,13 @@ object NaroEngineBackend {
                     report,
                 )
             }
-            report.lwjglAndroidJars.isEmpty() ->
-                BackendStatus.Missing("Android-adapted LWJGL3 JARs are not installed in runtimes/lwjgl.", report)
-            !report.hasLwjglCoreNative ->
-                BackendStatus.Missing("Android ARM64 LWJGL3 native library (liblwjgl.so) is missing from runtimes/natives.", report)
+            !report.hasLwjglComplete -> {
+                val parts = buildList {
+                    if (report.missingLwjglJars.isNotEmpty()) add("missing JARs: ${report.missingLwjglJars.joinToString()}")
+                    if (report.missingLwjglNatives.isNotEmpty()) add("missing ARM64 .so libs: ${report.missingLwjglNatives.joinToString()}")
+                }
+                BackendStatus.Missing("Android LWJGL 3.3.3 is incomplete (${parts.joinToString("; ")}). Download or import it in Tune > Renderers.", report)
+            }
             else -> BackendStatus.Ready
         }
     }

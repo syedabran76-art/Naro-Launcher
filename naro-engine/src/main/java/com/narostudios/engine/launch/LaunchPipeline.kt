@@ -120,16 +120,18 @@ class LaunchPipeline(
             )
         }
         renderers.requireReady(config.renderer, natives.appNativeDir())
-        if (nativeAudit.lwjglAndroidJars.isEmpty()) {
+        if (!nativeAudit.hasLwjglComplete) {
+            val missingParts = buildList {
+                if (nativeAudit.missingLwjglJars.isNotEmpty()) {
+                    add("missing JARs: ${nativeAudit.missingLwjglJars.joinToString()}")
+                }
+                if (nativeAudit.missingLwjglNatives.isNotEmpty()) {
+                    add("missing ARM64 .so libs: ${nativeAudit.missingLwjglNatives.joinToString()}")
+                }
+            }
             throw EngineException.Blocked(
                 EngineBlockReason.MISSING_LWJGL_ANDROID,
-                "Android-adapted LWJGL3 JARs are not installed in ${paths.lwjglDir.absolutePath}. Vanilla desktop LWJGL cannot run on Android.",
-            )
-        }
-        if (!nativeAudit.hasLwjglCoreNative) {
-            throw EngineException.Blocked(
-                EngineBlockReason.MISSING_LWJGL_ANDROID,
-                "Android ARM64 LWJGL3 native library (liblwjgl.so) is missing from ${paths.nativesDir.absolutePath}. Matching JARs and ARM64 .so natives are both required.",
+                "Android LWJGL 3.3.3 is incomplete (${missingParts.joinToString("; ")}). Download or import LWJGL 3.3.3 in Tune > Renderers.",
             )
         }
 

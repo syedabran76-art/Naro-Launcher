@@ -17,10 +17,13 @@ data class NativeAuditReport(
     val lwjglNativeLibs: List<File> = emptyList(),
     val rejectedNonArm64: List<String> = emptyList(),
     val selectedRenderer: RendererBackend? = null,
+    val missingLwjglJars: List<String> = emptyList(),
+    val missingLwjglNatives: List<String> = emptyList(),
 ) {
     val canStartEngineBridge: Boolean get() = engineBridgePresent
     val hasLwjglCoreNative: Boolean get() = lwjglNativeLibs.any { it.name == "liblwjgl.so" }
-    val hasLwjglComplete: Boolean get() = lwjglAndroidJars.isNotEmpty() && hasLwjglCoreNative
+    val hasLwjglComplete: Boolean
+        get() = lwjglAndroidJars.isNotEmpty() && missingLwjglJars.isEmpty() && missingLwjglNatives.isEmpty()
     val canLaunchMinecraftGraphics: Boolean
         get() = engineBridgePresent && glTranslationLib != null && hasLwjglComplete
 }

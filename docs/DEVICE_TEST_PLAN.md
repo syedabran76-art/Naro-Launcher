@@ -5,32 +5,32 @@
 - OS: **Android 16 (SDK 36)**
 - ABI: **arm64-v8a**
 - GPU: **Mali-G57 MC2 (OpenGL ES 3.2)**
-- Target version: **Minecraft 1.21 (Vanilla)** with **Java 21 (ARM64)** and **MobileGlues V2.0.1.1**
+- Target version: **Minecraft 1.21 (Vanilla)** with **Java 21 (ARM64)**, **MobileGlues V2.0.1.1**, and **Android LWJGL 3.3.3**
 
-## Pre-Test Setup (on Device)
+## Pre-Test Setup (on Device — All One-Tap in Tune)
 1. Install the latest `naro-launcher-debug-apk` from GitHub Actions.
-2. Open **Tune > Java runtimes (ARM64)** and tap **Download** on **Java 21** (`21.0.1`, ~28.7 MB). Confirm tag changes to `ready` with `ARM64 verified: 21.0.1`.
-3. Open **Tune > Renderers (ARM64)** and tap **Download** on **MobileGlues (Recommended)** (`2.0.1.1`, ~11.5 MB). Confirm tag changes to `ready` and **selected**.
-4. Confirm **Tune > About > Native runtime audit** shows:
+2. Open **Tune > Java runtimes (ARM64)** and tap **Download** on **Java 21** (`21.0.1`, ~28.7 MB). Confirm tag shows `ready` (`ARM64 verified: 21.0.1`).
+3. Open **Tune > NARO ENGINE · Rendering & Controls**:
+   - Under **Renderer backend (ARM64)**, tap **Download** on **MobileGlues (Recommended)** (`2.0.1.1`, ~11.5 MB) and ensure it is **selected**.
+   - Under **Android LWJGL 3.3.3 bundle**, tap **Download** to install and SHA-256-verify all 8 LWJGL 3.3.3 JARs + all ARM64 `.so` libraries (`liblwjgl.so`, `liblwjgl_opengl.so`, `liblwjgl_stb.so`, `liblwjgl_tinyfd.so`, `libfreetype.so`, `libopenal.so`, etc.).
+4. Confirm **Tune > About > Native runtime audit** reports all green:
    - `libnaroengine.so`: ARM64 ready
    - `Renderer lib`: `libmobileglues.so`
-   - `Android LWJGL3 JARs` & `liblwjgl.so`: **Import a compatible Android ARM64 LWJGL3 `.zip` bundle** (with Android GLFW bridge + matching `.so` natives) before attempting gameplay launch.
-5. *(Optional)* Import ARM64 `libopenal.so` for audio.
-6. Run **Tune > Device diagnostics** and verify:
-   - No false ANR watchdog warnings while switching apps.
-   - `onTrimMemory level=20` is logged as `DEBUG` (not low memory).
-   - `Minecraft files` passes **size and SHA-1** verification.
-   - `Java 21` and `Selected Java runtime` show `PASS`.
+   - `Android LWJGL3 JARs`: 8 installed
+   - `LWJGL3 ARM64 native`: ARM64 ready
+   - `libopenal.so`: `libopenal.so`
+   - `NARO ENGINE ready` tag visible.
+5. Run **Tune > Device diagnostics** and verify `PASS` across ABI, native engine libraries, Java 21, Selected Java runtime, and Minecraft files (size + SHA-1).
 
 ## Gameplay Verification Checklist (All Must Pass)
-- [ ] Minecraft 1.21 process starts in `:game` without `dlopen` or `UnsatisfiedLinkError`.
-- [ ] Game window / surface attaches and renders without black screen or EGL crash.
-- [ ] Minecraft main menu renders clearly at selected resolution scale.
-- [ ] Touch controls, virtual look drag, and hotbar respond accurately.
-- [ ] Create and load a single-player world (offline profile works cleanly).
-- [ ] Player can move, jump, break/place blocks, and pause.
-- [ ] Audio plays correctly (requires ARM64 `libopenal.so`) and pauses when app goes to background.
-- [ ] Exiting the game returns cleanly to NARO Launcher without hanging or crashing.
-- [ ] Export and inspect the session log for any errors or warnings.
+1. Select an **Offline** profile and **Minecraft 1.21 (vanilla)**.
+2. Tap **Play** and verify the `:game` process starts without `dlopen` or `UnsatisfiedLinkError`.
+3. Verify the Android `SurfaceView` attaches, EGL initializes on Mali-G57 MC2, and **Minecraft 1.21 main menu renders**.
+4. Verify touch controls, virtual look drag, keyboard/IME, and hotbar respond accurately.
+5. Create and enter a **single-player world**.
+6. Verify player movement, camera look, block breaking/placing, and **OpenAL audio**.
+7. Test pause/resume (home button -> return to game) and orientation/surface stability.
+8. Save & Quit to Title -> Quit Game and verify clean return to NARO Launcher.
+9. Export the session log and inspect for any errors.
 
-**Current status:** NOT YET VERIFIED on physical OPPO CPH2823 hardware (no physical device connected in this cloud build environment).
+**Current status:** NOT YET VERIFIED on physical OPPO CPH2823 hardware (no physical device attached in this cloud build environment).

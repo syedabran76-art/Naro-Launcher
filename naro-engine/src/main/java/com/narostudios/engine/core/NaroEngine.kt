@@ -75,6 +75,7 @@ class NaroEngine(
     val versions = VersionManager(http, paths, downloader, assets, config.maxConcurrentDownloads)
     val runtimes = JavaRuntimeManager(paths, downloader)
     val natives = NativeLibraryManager(context, paths)
+    val lwjgl = com.narostudios.engine.natives.LwjglManager(paths, downloader)
     val renderers = RendererManager(paths, downloader)
     val auth = MicrosoftAuthService(http, config.microsoftClientId, tokenStorage)
     val profiles = ProfileManager(profileStore ?: com.narostudios.engine.profiles.JsonProfileStore(paths), auth)
@@ -131,6 +132,10 @@ class NaroEngine(
     ): RendererStatus.Ready = renderers.importLibrary(backend, stream)
 
     fun removeRenderer(backend: RendererBackend): Boolean = renderers.remove(backend)
+
+    suspend fun downloadLwjgl3(
+        onProgress: suspend (EngineProgress) -> Unit = {},
+    ): com.narostudios.engine.natives.LwjglBundleStatus.Ready = lwjgl.downloadAndInstall(onProgress)
 
     fun importLwjglBundle(stream: InputStream): LwjglImportResult = natives.importLwjglBundle(stream)
 

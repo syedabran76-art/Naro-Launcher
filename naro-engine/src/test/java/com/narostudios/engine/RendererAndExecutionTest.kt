@@ -120,27 +120,30 @@ class RendererAndExecutionTest {
     }
 
     @Test
-    fun nativeAuditRequiresBothLwjglJarsAndArm64LibLwjglSo() {
+    fun nativeAuditRequiresAllMc121LwjglJarsAndArm64Natives() {
         val paths = newPaths().apply { ensureBaseDirs() }
         val appLibDir = tmp.newFolder("appLibs")
         File(appLibDir, "libnaroengine.so").writeBytes(elfBytes(machine = 183))
         File(paths.nativesDir, "libmobileglues.so").writeBytes(elfBytes(machine = 183))
         File(paths.nativesDir, "bad_x86.so").writeBytes(elfBytes(machine = 62))
         File(paths.lwjglDir, "lwjgl.jar").writeBytes("jar".toByteArray())
+        File(paths.nativesDir, "liblwjgl.so").writeBytes(elfBytes(machine = 183))
 
-        // JARs without liblwjgl.so MUST NOT report complete
-        val incomplete = NativeLibraryManager.auditDirs(
+        // Only lwjgl.jar + liblwjgl.so is NOT complete for MC 1.21
+        val partial = NativeLibraryManager.auditDirs(
             searchDirs = listOf(appLibDir, paths.nativesDir),
             userNatives = paths.nativesDir,
             lwjglDir = paths.lwjglDir,
             preferredRenderer = RendererBackend.MOBILEGLUES,
         )
-        assertTrue(incomplete.engineBridgePresent)
-        assertNotNull(incomplete.glTranslationLib)
-        assertFalse(incomplete.hasLwjglCoreNative)
-        assertFalse(incomplete.hasLwjglComplete)
-        assertFalse(incomplete.canLaunchMinecraftGraphics)
-        assertEquals(listOf("bad_x86.so (x86_64)"), incomplete.rejectedNonArm64)
+        assertTrue(partial.engineBridgePresent)
+        assertNotNull(partial.glTranslationLib)
+        assertTrue(partial.hasLwjglCoreNative)
+        assertFalse(partial.hasLwjglComplete)
+        assertFalse(partial.canLaunchMinecraftGraphics)
+        assertTrue(partial.missingLwjglJars.contains("lwjgl-3.3.3-merged-modules.jar"))
+        assertTrue(partial.missingLwjglNatives.contains("liblwjgl_opengl.so"))
+        assertEquals(listOf("bad_x86.so (x86_64)"), partial.rejectedNonArm64)
 
         // Wrong renderer selected (GL4ES) must report missing even though MobileGlues is present
         val wrongRenderer = NativeLibraryManager.auditDirs(
@@ -151,8 +154,13 @@ class RendererAndExecutionTest {
         )
         assertNull(wrongRenderer.glTranslationLib)
 
-        // Adding ARM64 liblwjgl.so + libopenal.so completes the audit
-        File(paths.nativesDir, "liblwjgl.so").writeBytes(elfBytes(machine = 183))
+        // Populate all MC 1.21 required JARs + ARM64 natives + OpenAL
+        com.narostudios.engine.natives.LwjglCatalog.requiredMc121Jars.forEach {
+            File(paths.lwjglDir, it).writeBytes("jar".toByteArray())
+        }
+        com.narostudios.engine.natives.LwjglCatalog.requiredMc121Natives.forEach {
+            File(paths.nativesDir, it).writeBytes(elfBytes(machine = 183))
+        }
         File(paths.nativesDir, "libopenal.so").writeBytes(elfBytes(machine = 183))
         val complete = NativeLibraryManager.auditDirs(
             searchDirs = listOf(appLibDir, paths.nativesDir),
@@ -162,7 +170,34 @@ class RendererAndExecutionTest {
         )
         assertTrue(complete.hasLwjglComplete)
         assertTrue(complete.canLaunchMinecraftGraphics)
+        assertTrue(complete.missingLwjglJars.isEmpty())
+        assertTrue(complete.missingLwjglNatives.isEmpty())
         assertNotNull(complete.openAlLib)
+    }
+
+    @Test
+    fun lwjglCatalogAndManagerInspectStates() {
+        val paths = newPaths().apply { ensureBaseDirs() }
+        val mgr = com.narostudios.engine.natives.LwjglManager(paths)
+        assertEquals(8, com.narostudios.engine.natives.LwjglCatalog.jars.size)
+        assertEquals(8, com.narostudios.engine.natives.LwjglCatalog.natives.size)
+        assertTrue(com.narostudios.engine.natives.LwjglCatalog.jars.all { it.sha256.length == 64 && it.sizeBytes > 0L })
+        assertTrue(com.narostudios.engine.natives.LwjglCatalog.natives.all { it.sha256.length == 64 })
+
+        assertTrue(mgr.inspect() is com.narostudios.engine.natives.LwjglBundleStatus.Missing)
+
+        File(paths.lwjglDir, "lwjgl.jar").writeBytes("jar".toByteArray())
+        val inc = mgr.inspect()
+        assertTrue(inc is com.narostudios.engine.natives.LwjglBundleStatus.Incomplete)
+
+        com.narostudios.engine.natives.LwjglCatalog.requiredMc121Jars.forEach {
+            File(paths.lwjglDir, it).writeBytes("jar".toByteArray())
+        }
+        com.narostudios.engine.natives.LwjglCatalog.requiredMc121Natives.forEach {
+            File(paths.nativesDir, it).writeBytes(elfBytes(machine = 183))
+        }
+        val ready = mgr.inspect()
+        assertTrue(ready is com.narostudios.engine.natives.LwjglBundleStatus.Ready)
     }
 
     @Test

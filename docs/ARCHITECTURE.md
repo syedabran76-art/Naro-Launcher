@@ -1,9 +1,11 @@
 # Architecture
 
-- **Single Gradle module** (`:app`) to keep first-build risk low. Packages are the module boundaries.
-- **Pure logic is kept free of Android types** (rules, library selection, merger, launch plan, mod resolution, performance maths, skin validation) so it can be unit-tested on the JVM. That subset is what was compiled and tested in the authoring sandbox.
-- **State**: Room is the single source of truth for installed versions, instances, mods, accounts, capes and download progress. UI observes Flows; background work (WorkManager) writes progress rows, so progress survives leaving a screen. Settings live in DataStore.
-- **Failures are typed** (`NaroException.Network/Integrity/Unsupported/Blocked`). `Blocked` means an external prerequisite is missing (credentials, runtime, backend) and is rendered as a warning with the exact reason, never as success.
-- **Security**: remote file names pass `SafePath`; archive entries are path-checked; every download is hash-verified when a hash exists; tokens are Keystore-encrypted; backup is disabled.
-- **Process model**: the game runs in `:game`, isolated from the launcher UI.
-- **Known limits**: legacy virtual-asset versions (pre-1.7) are rejected; natives classifiers are left to the backend; Forge/NeoForge unsupported; dark theme only.
+- **Two-module Gradle structure**: `:app` (Jetpack Compose UI, Room database, DataStore settings, WorkManager downloads, isolated `:game` `GameActivity`) and `:naro-engine` (independent Kotlin + C11/JNI engine `libnaroengine.so`, developed by NARO STUDIOS).
+- **C11/JNI native bridge (`naro-engine/src/main/cpp`)**:
+  - `naro_jre_bridge.c`: `JLI_Launch` JVM startup, `setenv`, `chdir`, `dlopen` (`RTLD_GLOBAL | RTLD_NOW`) with `dlerror()` capture, pipe-based stdout/stderr capture.
+  - `naro_surface_bridge.c`: Thread-safe `ANativeWindow` retention (`ANativeWindow_acquire`/`release`) and surface generation tracking across orientation changes/pause/resume.
+  - `naro_egl_bridge.c`: Real Android EGL 1.4/1.5 context/surface creation, renderer symbol resolution, automatic stale-surface recovery, and clean graphics shutdown.
+  - `naro_glfw_bridge.c`: C11 Android GLFW + `CallbackBridge` JNI and event-pumping layer connecting `naro_input_bridge.c` events to LWJGL3 callbacks.
+- **State**: Room is the single source of truth for installed versions, instances, mods, accounts, capes, and download progress. Settings and per-instance Java overrides live in DataStore.
+- **Security**: remote filenames pass `SafePath`; archive entries are path-traversal and symlink-escape checked; downloads are SHA-1/SHA-256/SHA-512 verified; tokens are Android Keystore-encrypted; backup is disabled.
+- **Process model**: Minecraft runs in the isolated `:game` process so a JVM or native crash cannot bring down the launcher UI.

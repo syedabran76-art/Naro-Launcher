@@ -61,6 +61,10 @@ class NativeBridge(
     external fun nativeDlopen(path: String): Long
     external fun nativeCloseDl(handle: Long): Int
     external fun nativeGetLastError(): String
+    external fun nativeRegisterRendererHandle(handle: Long, esVersionHint: Int)
+    external fun nativeSetScreenDpi(dpi: Float)
+    external fun nativeIsEglReady(): Boolean
+    external fun nativeShutdownGraphics()
     external fun nativeRedirectStdio(logPath: String): Int
     external fun nativeLaunchJvm(libJliPath: String, args: Array<String>): Int
 }
