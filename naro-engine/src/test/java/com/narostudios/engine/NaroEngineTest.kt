@@ -156,7 +156,8 @@ class NaroEngineTest {
             glLibName = "libgl4es.so",
             openAlLibPath = "/data/libopenal.so",
         )
-        assertTrue(argv.contains("--add-exports"))
+        assertTrue(argv.contains("-Dorg.lwjgl.librarypath=/data/natives"))
+        assertTrue(argv.contains("-Dorg.lwjgl.opengl.libname=libgl4es.so"))
         assertTrue(argv.contains("net.minecraft.client.main.Main"))
     }
 

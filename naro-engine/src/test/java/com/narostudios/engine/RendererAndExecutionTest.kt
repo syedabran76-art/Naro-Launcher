@@ -121,7 +121,7 @@ class RendererAndExecutionTest {
 
     @Test
     fun nativeAuditRequiresBothLwjglJarsAndArm64LibLwjglSo() {
-        val paths = newPaths()
+        val paths = newPaths().apply { ensureBaseDirs() }
         val appLibDir = tmp.newFolder("appLibs")
         File(appLibDir, "libnaroengine.so").writeBytes(elfBytes(machine = 183))
         File(paths.nativesDir, "libmobileglues.so").writeBytes(elfBytes(machine = 183))
