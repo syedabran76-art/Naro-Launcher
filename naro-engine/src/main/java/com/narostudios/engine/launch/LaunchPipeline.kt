@@ -190,6 +190,7 @@ class LaunchPipeline(
             listener.onExit(-1, "Failed to load libpojavexec.so / libexithook.so")
             return
         }
+        logger.i("Launch", "Pojav native libraries loaded")
         bridge = nb
         isRunning = true
 

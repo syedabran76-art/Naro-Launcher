@@ -117,9 +117,11 @@ JNIEXPORT void JNICALL Java_net_kdt_pojavlaunch_utils_JREUtils_setLdLibraryPath(
 	}
 	
 	android_update_LD_LIBRARY_PATH = (android_update_LD_LIBRARY_PATH_t) updateLdLibPath;
-	const char* ldLibPathUtf = (*env)->GetStringUTFChars(env, ldLibraryPath, 0);
-	android_update_LD_LIBRARY_PATH(ldLibPathUtf);
-	(*env)->ReleaseStringUTFChars(env, ldLibraryPath, ldLibPathUtf);
+	if (android_update_LD_LIBRARY_PATH != NULL) {
+		const char* ldLibPathUtf = (*env)->GetStringUTFChars(env, ldLibraryPath, 0);
+		android_update_LD_LIBRARY_PATH(ldLibPathUtf);
+		(*env)->ReleaseStringUTFChars(env, ldLibraryPath, ldLibPathUtf);
+	}
 }
 
 JNIEXPORT jboolean JNICALL Java_net_kdt_pojavlaunch_utils_JREUtils_dlopen(JNIEnv *env, jclass clazz, jstring name) {
