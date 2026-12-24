@@ -49,7 +49,19 @@ Under LGPL-3.0, users may inspect, modify, and relink the shared native librarie
 
 ---
 
-## 3. Externally Downloaded or User-Supplied Runtime Components (NOT Bundled in APK)
+## 3. Bundled ARM64 Renderer Libraries (Included in APK)
+
+Pre-packaged in `naro-engine/src/main/jniLibs/arm64-v8a/` (sourced from [ZalithLauncher2](https://github.com/ZalithLauncher/ZalithLauncher2)):
+
+| Component | Binary | License | Use |
+| --- | --- | --- | --- |
+| **GL4ES** | `libgl4es_114.so` — https://github.com/ptitSeb/gl4es | MIT | Bundled OpenGL 2.1 -> OpenGL ES 2/3 translator |
+| **ANGLE** | `libGLESv2_angle.so`, `libEGL_angle.so` — Google ANGLE | BSD-3-Clause | Bundled EGL / OpenGL ES 3 layer |
+| **ShaderConv** | `libshaderconv.so` | MIT | Bundled GLSL shader conversion companion library |
+
+---
+
+## 4. Externally Downloaded or User-Supplied Runtime Components (NOT Bundled in APK)
 
 | Component | Version / Source | License | Verification / Status |
 | --- | --- | --- | --- |
@@ -57,7 +69,5 @@ Under LGPL-3.0, users may inspect, modify, and relink the shared native librarie
 | **MobileGlues** (`libmobileglues.so`) — **Default renderer** | `V2.0.1.1` — https://github.com/MobileGL-Dev/MobileGlues-release | LGPL-2.1 | On-demand download with SHA-256 + ELF64 AArch64 Bionic verification |
 | **Android LWJGL 3.3.3** (8 JARs + 7 ARM64 `.so` libs) | `3.3.3` — https://github.com/AngelAuraMC/Amethyst-Android (`1.1.7`, upstream https://github.com/LWJGL/lwjgl3) | BSD-3-Clause (`libfreetype`: FTL / GPL-2.0) | On-demand download with per-file SHA-256 + ELF64 AArch64 Bionic verification |
 | **OpenAL Soft** (`libopenal.so`) | `1.1.7` — https://github.com/kcat/openal-soft | LGPL-2.1 | On-demand download with SHA-256 + ELF64 AArch64 Bionic verification |
-| GL4ES (`libgl4es.so` / `libgl4es_114.so`) | https://github.com/ptitSeb/gl4es | MIT | Optional user-supplied OpenGL 2.1 -> GLES2/3 translation |
-| ANGLE (`libGLESv2_angle.so`) | Google ANGLE | BSD-3-Clause | Optional user-supplied EGL/GLES3 layer |
 
 Minecraft is a trademark of Mojang Studios / Microsoft Corporation. NARO Launcher does not distribute Minecraft game files; all game files are downloaded from Mojang's official servers by the user's device.

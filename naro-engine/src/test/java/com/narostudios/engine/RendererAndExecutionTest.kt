@@ -326,6 +326,42 @@ class RendererAndExecutionTest {
         assertNull(manager.listAllRenderers().firstOrNull { it.id == manifest.id })
     }
 
+    @Test
+    fun bundledGl4esAndAngleAreDiscoveredAndResolvedFromJniLibs() {
+        val jniLibsDir = listOf(
+            File("src/main/jniLibs/arm64-v8a"),
+            File("naro-engine/src/main/jniLibs/arm64-v8a"),
+        ).firstOrNull { it.isDirectory }
+        assertNotNull("Expected bundled arm64-v8a jniLibs directory to exist", jniLibsDir)
+
+        val manager = RendererManager(newPaths())
+        val all = manager.listAllRenderers(appNativeDir = jniLibsDir)
+
+        val gl4es = all.firstOrNull { it.backend == RendererBackend.GLES_TRANSLATION }
+        assertNotNull(gl4es)
+        assertTrue(gl4es!!.ready)
+        assertEquals("ready (bundled)", gl4es.statusLabel)
+        assertEquals("libgl4es_114.so", gl4es.glLibName)
+        assertFalse(gl4es.canRemove)
+
+        val angle = all.firstOrNull { it.backend == RendererBackend.ANGLE_GLES3 }
+        assertNotNull(angle)
+        assertTrue(angle!!.ready)
+        assertEquals("ready (bundled)", angle.statusLabel)
+        assertEquals("libGLESv2_angle.so", angle.glLibName)
+        assertEquals("libEGL_angle.so", angle.eglLibName)
+        assertFalse(angle.canRemove)
+
+        val resolvedGl4es = manager.resolveForLaunch(RendererBackend.GLES_TRANSLATION.id, appNativeDir = jniLibsDir)
+        assertEquals("libgl4es_114.so", resolvedGl4es.glLibFile.name)
+        assertNull(resolvedGl4es.eglLibFile)
+        assertEquals(listOf("libshaderconv.so"), resolvedGl4es.dlopenLibs)
+
+        val resolvedAngle = manager.resolveForLaunch(RendererBackend.ANGLE_GLES3.id, appNativeDir = jniLibsDir)
+        assertEquals("libGLESv2_angle.so", resolvedAngle.glLibFile.name)
+        assertEquals("libEGL_angle.so", resolvedAngle.eglLibFile?.name)
+    }
+
     private fun fakeArm64Elf(): ByteArray = ByteArray(64).apply {
         this[0] = 0x7f
         this[1] = 'E'.code.toByte()

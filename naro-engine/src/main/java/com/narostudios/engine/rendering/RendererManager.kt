@@ -330,8 +330,9 @@ class RendererManager(
         for (b in RendererBackend.entries) {
             val st = inspect(b, appNativeDir)
             val ready = st is RendererStatus.Ready
+            val isBundled = st is RendererStatus.Ready && appNativeDir != null && st.file.parentFile == appNativeDir
             val label = when (st) {
-                is RendererStatus.Ready -> "ready"
+                is RendererStatus.Ready -> if (isBundled) "ready (bundled)" else "ready"
                 is RendererStatus.IncompatibleArch -> "wrong arch (${st.arch})"
                 is RendererStatus.Missing -> "missing"
             }
@@ -345,8 +346,13 @@ class RendererManager(
                 ready = ready,
                 statusLabel = label,
                 glLibName = (st as? RendererStatus.Ready)?.file?.name ?: b.candidateLibNames.firstOrNull(),
+                eglLibName = if (b == RendererBackend.ANGLE_GLES3 && st is RendererStatus.Ready) {
+                    File(st.file.parentFile ?: paths.nativesDir, "libEGL_angle.so").takeIf { it.isFile }?.name
+                } else {
+                    null
+                },
                 canDownload = RendererCatalog.forBackend(b) != null,
-                canRemove = st !is RendererStatus.Missing,
+                canRemove = st !is RendererStatus.Missing && !isBundled,
             )
         }
         for (p in listImportedPlugins()) {
@@ -573,15 +579,26 @@ class RendererManager(
 
         val backend = RendererBackend.fromId(rendererId)
         val ready = requireReady(backend, appNativeDir)
+        val libDir = ready.file.parentFile ?: paths.nativesDir
+        val eglFile = if (backend == RendererBackend.ANGLE_GLES3) {
+            File(libDir, "libEGL_angle.so").takeIf { it.isFile }
+        } else {
+            null
+        }
+        val extraDlopen = if (backend == RendererBackend.GLES_TRANSLATION) {
+            listOf("libshaderconv.so").filter { File(libDir, it).isFile }
+        } else {
+            emptyList()
+        }
         val esHint = if (backend == RendererBackend.GLES_TRANSLATION) 2 else 3
         return ResolvedLaunchRenderer(
             id = backend.id,
             displayName = backend.displayName,
             backendHint = backend,
             glLibFile = ready.file,
-            eglLibFile = null,
-            libDir = ready.file.parentFile ?: paths.nativesDir,
-            dlopenLibs = emptyList(),
+            eglLibFile = eglFile,
+            libDir = libDir,
+            dlopenLibs = extraDlopen,
             env = RendererCatalog.envFor(backend, ready.file.name),
             esVersionHint = esHint,
         )
