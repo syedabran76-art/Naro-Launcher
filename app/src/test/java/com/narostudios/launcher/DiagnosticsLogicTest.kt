@@ -152,4 +152,56 @@ class DiagnosticsLogicTest {
         assertTrue(r.contains("Minecraft: 1.21.1") && r.contains("Profile type: offline") && r.contains("Mali-G78") && r.contains("arm64-v8a"))
         assertFalse(r.contains("TOPSECRET")); assertTrue(r.contains("Game output")); assertTrue(r.contains("Native engine log"))
     }
+
+    @Test fun liveConsoleBufferClassifiesFiltersCapsAndFormats() {
+        val buf = com.narostudios.launcher.ui.logs.LiveConsoleBuffer(maxLines = 5)
+        buf.append("[main/DEBUG] debug line")
+        buf.append("[main/INFO] Environment: authHost='https://authserver.mojang.com'")
+        buf.append("[main/WARN] OpenAL warning")
+        buf.append("GLFW error 65542: WGL: The driver does not appear to support OpenGL")
+        buf.append("A fatal error has been detected by the Java Runtime Environment")
+        buf.append("[Render thread/INFO] Sound engine started")
+
+        // Ring buffer cap enforced at 5
+        val snap = buf.snapshot()
+        assertEquals(5, snap.size)
+        assertFalse(snap.any { it.text.contains("debug line") })
+
+        // Severity filter + query
+        val errs = buf.filter(Severity.ERROR, "GLFW")
+        assertEquals(1, errs.size)
+        assertEquals(Severity.ERROR, errs.first().severity)
+
+        val formatted = buf.formatAll(Severity.WARNING, "")
+        assertTrue(formatted.contains("[WARN]"))
+        assertTrue(formatted.contains("[ERR ]") || formatted.contains("[FATAL]"))
+    }
+
+    @Test fun stageDetectorDetectsMainMenuAndInitFailures() {
+        assertEquals(Stage.LOADING_MAIN_MENU, StageDetector.onLine("[Render thread/INFO]: OpenAL initialized on device OpenSL ES")!!.stage)
+        val mcFail = StageDetector.onLine("Exception in thread \"main\" java.lang.NoClassDefFoundError: com/mojang/blaze3d/platform/Window")!!
+        assertEquals(Stage.INIT_MINECRAFT, mcFail.stage)
+        assertEquals(StageStatus.FAILED, mcFail.status)
+
+        val glFail = StageDetector.onLine("GLFW error 65544: Failed to create the GLFW window")!!
+        assertEquals(Stage.INIT_GRAPHICS, glFail.stage)
+        assertEquals(StageStatus.FAILED, glFail.status)
+    }
+
+    @Test fun stdoutWatcherDrainsCompleteLargeStreamOnStop() {
+        val log = File(tmp.root, "large-stdout.log")
+        val lines = (1..3000).map { "Line $it: " + "x".repeat(120) } // > 360 KB
+        log.writeText(lines.joinToString("\n") + "\n")
+
+        val received = java.util.Collections.synchronizedList(ArrayList<String>())
+        var firstFired = false
+        val watcher = StdoutWatcher(log, onLine = { received += it }, onFirstOutput = { firstFired = true })
+        watcher.start()
+        Thread.sleep(250)
+        watcher.stop()
+
+        assertTrue(firstFired)
+        assertEquals(3000, received.size)
+        assertEquals(lines.last(), received.last())
+    }
 }

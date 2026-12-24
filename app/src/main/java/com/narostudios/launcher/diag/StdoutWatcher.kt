@@ -18,7 +18,16 @@ class StdoutWatcher(private val file: File, private val onLine: (String) -> Unit
         thread = Thread({ loop() }, "naro-stdout-tail").apply { isDaemon = true; start() }
     }
 
-    fun stop() { running = false; thread?.interrupt(); drain() }
+    fun stop() {
+        running = false
+        thread?.interrupt()
+        var guard = 0
+        while (guard < 20 && file.exists() && file.length() > offset) {
+            drain()
+            guard++
+        }
+        drain()
+    }
 
     fun lastLines(n: Int = 200): List<String> = synchronized(tail) { tail.toList().takeLast(n) }
 
@@ -28,7 +37,7 @@ class StdoutWatcher(private val file: File, private val onLine: (String) -> Unit
 
     private fun loop() {
         while (running) {
-            try { drain(); Thread.sleep(400) } catch (_: InterruptedException) { return } catch (_: Throwable) { }
+            try { drain(); Thread.sleep(100) } catch (_: InterruptedException) { return } catch (_: Throwable) { }
         }
     }
 

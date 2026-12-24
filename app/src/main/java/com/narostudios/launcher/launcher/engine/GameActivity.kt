@@ -42,11 +42,21 @@ import com.narostudios.engine.input.TouchControlsView
 import com.narostudios.engine.launch.LaunchListener
 import com.narostudios.engine.launch.LaunchPipelineStep
 import com.narostudios.engine.rendering.RendererBackend
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
 import com.narostudios.launcher.GameSessionHolder
 import com.narostudios.launcher.MainActivity
 import com.narostudios.launcher.NaroApp
 import com.narostudios.launcher.core.LauncherPaths
 import com.narostudios.launcher.diag.NaroLog
+import com.narostudios.launcher.diag.ReportExport
+import com.narostudios.launcher.diag.SessionMeta
+import com.narostudios.launcher.diag.SessionState
 import com.narostudios.launcher.diag.SessionStatus
 import com.narostudios.launcher.diag.SessionTracker
 import com.narostudios.launcher.diag.Severity
@@ -55,7 +65,13 @@ import com.narostudios.launcher.diag.StageDetector
 import com.narostudios.launcher.diag.StageStatus
 import com.narostudios.launcher.diag.StdoutWatcher
 import com.narostudios.launcher.launcher.versions.NaroJson
+import com.narostudios.launcher.ui.logs.ConsoleLine
+import com.narostudios.launcher.ui.logs.LaunchConsoleOverlay
+import com.narostudios.launcher.ui.logs.LiveConsoleBuffer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -63,7 +79,7 @@ import kotlin.math.abs
 
 /**
  * Isolated `:game` process activity hosting NARO ENGINE's render surface,
- * customizable touch controls, virtual keyboard, gamepad input, performance HUD, and crash isolation.
+ * live streaming launch console, customizable touch controls, virtual keyboard, gamepad input, performance HUD, and crash isolation.
  */
 class GameActivity : ComponentActivity() {
     private var started = false
@@ -80,10 +96,17 @@ class GameActivity : ComponentActivity() {
     private var watcher: StdoutWatcher? = null
     private var lastStallReported: Stage? = null
     private var plan: LaunchPlan? = null
+    private var sessionMeta: SessionMeta? = null
     private var resolutionScale = 1.0f
     private var showPerfHud = false
     private var lastButtons = 0
     private var stickW = false; private var stickS = false; private var stickA = false; private var stickD = false
+
+    private val consoleBuffer = LiveConsoleBuffer(maxLines = 2000)
+    private val consoleLines = mutableStateListOf<ConsoleLine>()
+    private var consoleSessionState by mutableStateOf<SessionState?>(null)
+    private var consoleMinimized by mutableStateOf(false)
+    private var consoleExited by mutableStateOf(false)
 
     private val container get() = (application as NaroApp).container
     private val engine get() = container.naroEngine
@@ -114,7 +137,12 @@ class GameActivity : ComponentActivity() {
         sessionId = sid; instanceId = inst
         GameSessionHolder.sessionId = sid
         NaroLog.attachSession(container.sessions.sessionLog(sid))
-        container.sessions.meta(sid)?.let { container.sessions.updateMeta(it.copy(gamePid = Process.myPid())) }
+        container.sessions.meta(sid)?.let {
+            val updated = it.copy(gamePid = Process.myPid())
+            container.sessions.updateMeta(updated)
+            sessionMeta = updated
+        }
+        consoleSessionState = SessionTracker.derive(container.sessions.events(sid))
         NaroLog.i("Game", "GameActivity created in process ${Process.myPid()} for session $sid")
 
         val decodedPlan = try {
@@ -148,7 +176,7 @@ class GameActivity : ComponentActivity() {
         hud = TextView(this).apply {
             setTextColor(0xCCFFFFFF.toInt()); textSize = 11f; typeface = Typeface.MONOSPACE
             setPadding(24, 12, 24, 12); setBackgroundColor(0x88000000.toInt())
-            text = "NARO ENGINE: starting…"
+            visibility = View.GONE
         }
         root.addView(hud, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
 
@@ -172,6 +200,36 @@ class GameActivity : ComponentActivity() {
             topMargin = 56
             leftMargin = 16
         })
+
+        val consoleView = ComposeView(this).apply {
+            setContent {
+                LaunchConsoleOverlay(
+                    meta = sessionMeta,
+                    rendererName = plan?.renderer ?: "mobileglues",
+                    javaMajor = plan?.javaOverride ?: plan?.javaMajor ?: 21,
+                    sessionState = consoleSessionState,
+                    lines = consoleLines,
+                    minimized = consoleMinimized,
+                    exited = consoleExited,
+                    onToggleMinimize = { consoleMinimized = !consoleMinimized },
+                    onCopyLogs = { txt ->
+                        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("NARO Launch Console", txt))
+                        Toast.makeText(this@GameActivity, "Copied console logs", Toast.LENGTH_SHORT).show()
+                    },
+                    onExportLogs = { txt ->
+                        CoroutineScope(Dispatchers.Main).launch {
+                            ReportExport.shareText(this@GameActivity, ReportExport.fileName("naro-live-console"), txt)
+                        }
+                    },
+                    onCancelLaunch = {
+                        if (exited.get()) leave(null)
+                        else handleExit(-1, "Cancelled by user from launch console")
+                    },
+                )
+            }
+        }
+        root.addView(consoleView, FrameLayout.LayoutParams(-1, -1))
 
         menuOverlay = buildInGameMenu()
         menuOverlay.visibility = View.GONE
@@ -283,9 +341,10 @@ class GameActivity : ComponentActivity() {
         override fun run() {
             if (exited.get() || sessionId.isEmpty()) return
             val state = SessionTracker.derive(container.sessions.events(sessionId))
-            val cur = state.current
-            hud.text = if (state.launched) "" else "NARO ENGINE: ${cur?.label ?: state.lastCompleted?.label?.let { "after $it" } ?: "starting"}"
-            hud.visibility = if (state.launched) View.GONE else View.VISIBLE
+            consoleSessionState = state
+            if (state.launched && !consoleMinimized) {
+                consoleMinimized = true
+            }
             val stalled = SessionTracker.stalled(state, System.currentTimeMillis())
             if (stalled != null && stalled != lastStallReported) {
                 lastStallReported = stalled
@@ -298,7 +357,7 @@ class GameActivity : ComponentActivity() {
                 val totalMb = mi.totalMem / 1_048_576
                 perfHud.text = "NARO HUD | ${plan?.renderer ?: "gles"} | ${(resolutionScale * 100).toInt()}% | RAM ${usedMb}/${totalMb}MB"
             }
-            ui.postDelayed(this, 2000)
+            ui.postDelayed(this, 1000)
         }
     }
 
@@ -322,10 +381,16 @@ class GameActivity : ComponentActivity() {
         watcher = StdoutWatcher(
             logFile,
             onLine = { line -> onGameLine(line) },
-            onFirstOutput = { sessions.appendStage(sessionId, Stage.START_JVM, StageStatus.COMPLETED, "JVM produced output") },
+            onFirstOutput = {
+                sessions.appendStage(sessionId, Stage.START_JVM, StageStatus.COMPLETED, "JVM produced output")
+                sessions.appendStage(sessionId, Stage.INIT_MINECRAFT, StageStatus.STARTED, "Bootstrapping Minecraft")
+                val updated = SessionTracker.derive(sessions.events(sessionId))
+                ui.post { consoleSessionState = updated }
+            },
         ).also { it.start() }
 
         sessions.appendStage(sessionId, Stage.INIT_NARO_ENGINE, StageStatus.STARTED, "Attaching surface ${w}x$h")
+        consoleSessionState = SessionTracker.derive(sessions.events(sessionId))
         engine.startGame(
             surface = holder.surface,
             widthPx = w,
@@ -342,6 +407,8 @@ class GameActivity : ComponentActivity() {
                             sessions.appendStage(sessionId, Stage.START_JVM, StageStatus.STARTED, step.label)
                         else -> Unit
                     }
+                    val updated = SessionTracker.derive(sessions.events(sessionId))
+                    ui.post { consoleSessionState = updated }
                 }
                 override fun onCursorModeChanged(grabbed: Boolean) {
                     runOnUiThread { controls.grabbed = grabbed; applyPointerCapture(grabbed) }
@@ -352,13 +419,26 @@ class GameActivity : ComponentActivity() {
     }
 
     private fun onGameLine(line: String) {
-        val sev = when {
-            Regex("/(ERROR|FATAL)]|\\bFATAL\\b|^Exception in thread|^\\s+at |Caused by:|\\bError:").containsMatchIn(line) -> Severity.ERROR
-            Regex("/WARN]|\\bWARNING\\b").containsMatchIn(line) -> Severity.WARNING
-            else -> Severity.INFO
-        }
+        val sev = LiveConsoleBuffer.classifySeverity(line)
+        val entry = consoleBuffer.append(line, sev)
         NaroLog.log(sev, "Minecraft", line)
-        StageDetector.onLine(line)?.let { hit -> container.sessions.appendStage(sessionId, hit.stage, hit.status, hit.detail) }
+        val hit = StageDetector.onLine(line)
+        if (hit != null) {
+            container.sessions.appendStage(sessionId, hit.stage, hit.status, hit.detail)
+        }
+        val updatedState = if (hit != null) SessionTracker.derive(container.sessions.events(sessionId)) else null
+        ui.post {
+            if (consoleLines.size >= consoleBuffer.maxLines) {
+                consoleLines.removeAt(0)
+            }
+            consoleLines.add(entry)
+            if (updatedState != null) {
+                consoleSessionState = updatedState
+                if (updatedState.launched) {
+                    consoleMinimized = true
+                }
+            }
+        }
     }
 
     private fun handleExit(code: Int, reason: String?) {
@@ -377,6 +457,8 @@ class GameActivity : ComponentActivity() {
             container.crashReporter.finalize(sessionId, status, code, why, null, null)
             NaroLog.flush()
             runOnUiThread {
+                consoleExited = true
+                consoleSessionState = state
                 ui.removeCallbacks(watchdog)
                 if (status == SessionStatus.SUCCESS) leave(null) else showResult()
             }

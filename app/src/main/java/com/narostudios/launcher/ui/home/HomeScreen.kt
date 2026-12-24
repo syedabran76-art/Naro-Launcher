@@ -326,17 +326,17 @@ private fun InstanceHeroCard(
     val inst = ui.instance ?: return
     Panel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(inst.name, style = MaterialTheme.typography.titleLarge, color = Naro.Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ui.version?.let {
-                            Tag(it.baseVersion, Naro.Paper)
-                            Tag(it.loader, if (it.loader == "vanilla") Naro.PaperDim else Naro.Lichen)
-                            Tag("Java ${it.javaMajor}", Naro.PaperDim)
-                        }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(inst.name, style = MaterialTheme.typography.titleLarge, color = Naro.Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ui.version?.let {
+                        Tag(it.baseVersion, Naro.Paper)
+                        Tag(it.loader, if (it.loader == "vanilla") Naro.PaperDim else Naro.Lichen)
+                        Tag("Java ${it.javaMajor}", Naro.PaperDim)
                     }
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NaroButton("Versions", onGoVersions, kind = ButtonKind.Quiet, icon = Icons.Rounded.Layers)
                 NaroButton("Tune", onGoSettings, kind = ButtonKind.Quiet, icon = Icons.Rounded.Tune)
             }

@@ -287,6 +287,10 @@ Java_com_narostudios_engine_launch_NativeBridge_nativeLaunchJvm(
         JNI_FALSE, JNI_TRUE, JNI_FALSE, 0
     );
 
+    fflush(stdout);
+    fflush(stderr);
+    usleep(50000);
+
     for (jsize i = 0; i < argc; i++) {
         free(argv[i]);
     }

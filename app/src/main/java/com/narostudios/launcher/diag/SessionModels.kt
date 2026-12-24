@@ -13,6 +13,7 @@ enum class Stage(val label: String, val timeoutSec: Int) {
     START_JVM("Starting JVM", 90),
     INIT_MINECRAFT("Initializing Minecraft", 180),
     INIT_GRAPHICS("Initializing graphics", 180),
+    LOADING_MAIN_MENU("Loading main menu", 180),
     GAME_STARTED("Game started", 300),
 }
 

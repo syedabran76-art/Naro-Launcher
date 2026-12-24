@@ -15,15 +15,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -164,7 +168,7 @@ fun NaroRoot(container: AppContainer, request: MainRequest? = null, onRequestCon
                 Modifier
                     .fillMaxSize()
                     .padding(pad)
-                    .navigationBarsPadding(),
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
             ) {
                 val o = overlay
                 when {
@@ -251,7 +255,11 @@ private fun ZalithTopBar(
         contentColor = Naro.Paper,
         tonalElevation = 3.dp,
     ) {
-        Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -365,7 +373,8 @@ private fun TaskDrawer(
     Surface(
         modifier = Modifier
             .fillMaxHeight()
-            .width(320.dp)
+            .widthIn(max = 320.dp)
+            .fillMaxWidth(0.85f)
             .padding(10.dp),
         shape = Naro.Cut,
         color = Naro.Panel,

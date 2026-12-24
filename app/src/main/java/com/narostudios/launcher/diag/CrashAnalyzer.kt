@@ -55,17 +55,27 @@ object CrashAnalyzer {
     }
 }
 
-/** Recognises real Minecraft/LWJGL console lines that mark progress. Heuristic by nature: patterns come from vanilla 1.17+ log output. */
+/** Recognises real Minecraft/LWJGL/JVM console lines that mark progress or failures. */
 object StageDetector {
     data class Hit(val stage: Stage, val status: StageStatus, val detail: String)
 
     fun onLine(line: String): Hit? = when {
         Regex("Error occurred during initialization of VM|Could not create the Java Virtual Machine").containsMatchIn(line) ->
             Hit(Stage.START_JVM, StageStatus.FAILED, line.trim().take(200))
-        line.contains("Setting user:") -> Hit(Stage.INIT_MINECRAFT, StageStatus.STARTED, "Minecraft client began initialising")
-        line.contains("Backend library: LWJGL") -> Hit(Stage.INIT_GRAPHICS, StageStatus.STARTED, line.substringAfter("Backend library:").trim())
-        Regex("Created: \\d+x\\d+x\\d+ minecraft:textures/atlas").containsMatchIn(line) -> Hit(Stage.INIT_GRAPHICS, StageStatus.COMPLETED, "Texture atlas created")
-        line.contains("Sound engine started") -> Hit(Stage.GAME_STARTED, StageStatus.COMPLETED, "Sound engine started (client finished loading)")
+        Regex("Could not find or load main class|ClassNotFoundException: net\\.minecraft\\.client\\.main\\.Main|UnsupportedClassVersionError|Exception in thread \"main\"").containsMatchIn(line) ->
+            Hit(Stage.INIT_MINECRAFT, StageStatus.FAILED, line.trim().take(200))
+        Regex("GLFW error|Failed to initialize GLFW|Failed to create the GLFW window|eglMakeCurrent|eglCreateContext|Unable to create a context").containsMatchIn(line) ->
+            Hit(Stage.INIT_GRAPHICS, StageStatus.FAILED, line.trim().take(200))
+        line.contains("Setting user:") || line.contains("Environment:") || line.contains("Loading Minecraft") ->
+            Hit(Stage.INIT_MINECRAFT, StageStatus.STARTED, line.trim().take(140))
+        line.contains("Backend library: LWJGL") ->
+            Hit(Stage.INIT_GRAPHICS, StageStatus.STARTED, line.substringAfter("Backend library:").trim())
+        Regex("Created: \\d+x\\d+x\\d+ minecraft:textures/atlas").containsMatchIn(line) ->
+            Hit(Stage.INIT_GRAPHICS, StageStatus.COMPLETED, "Texture atlas created")
+        line.contains("OpenAL initialized") || line.contains("Reloading ResourceManager") ->
+            Hit(Stage.LOADING_MAIN_MENU, StageStatus.STARTED, line.trim().take(140))
+        line.contains("Sound engine started") ->
+            Hit(Stage.GAME_STARTED, StageStatus.COMPLETED, "Sound engine started (client finished loading)")
         else -> null
     }
 }
