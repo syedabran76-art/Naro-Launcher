@@ -683,7 +683,7 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
                                 }
                                 val audit = remember(nativeRev, settings.selectedRendererId) { vm.auditFor(settings.renderer) }
                                 Text("Native runtime audit (${settings.selectedRendererId}):", color = Naro.Paper, style = MaterialTheme.typography.labelSmall)
-                                Mono("• libnaroengine.so: ${if (audit.engineBridgePresent) "ARM64 ready" else "missing"}", if (audit.engineBridgePresent) Naro.Lichen else Naro.Rust)
+                                Mono("• libpojavexec.so + libexithook.so: ${if (audit.engineBridgePresent) "ARM64 ready" else "missing"}", if (audit.engineBridgePresent) Naro.Lichen else Naro.Rust)
                                 Mono("• Renderer lib: ${audit.glTranslationLib?.name ?: "missing (${settings.renderer.candidateLibNames.joinToString()})"}", if (audit.glTranslationLib != null) Naro.Lichen else Naro.Amber)
                                 Mono("• Android LWJGL3 JARs: ${if (audit.lwjglAndroidJars.isNotEmpty()) "${audit.lwjglAndroidJars.size} installed" else "missing (runtimes/lwjgl)"}", if (audit.lwjglAndroidJars.isNotEmpty()) Naro.Lichen else Naro.Amber)
                                 Mono("• LWJGL3 ARM64 native (liblwjgl.so): ${if (audit.hasLwjglCoreNative) "ARM64 ready (${audit.lwjglNativeLibs.size} libs)" else "missing (runtimes/natives)"}", if (audit.hasLwjglCoreNative) Naro.Lichen else Naro.Amber)

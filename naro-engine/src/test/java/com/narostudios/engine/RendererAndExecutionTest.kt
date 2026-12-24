@@ -123,7 +123,8 @@ class RendererAndExecutionTest {
     fun nativeAuditRequiresAllMc121LwjglJarsAndArm64Natives() {
         val paths = newPaths().apply { ensureBaseDirs() }
         val appLibDir = tmp.newFolder("appLibs")
-        File(appLibDir, "libnaroengine.so").writeBytes(elfBytes(machine = 183))
+        File(appLibDir, "libpojavexec.so").writeBytes(elfBytes(machine = 183))
+        File(appLibDir, "libexithook.so").writeBytes(elfBytes(machine = 183))
         File(paths.nativesDir, "libmobileglues.so").writeBytes(elfBytes(machine = 183))
         File(paths.nativesDir, "bad_x86.so").writeBytes(elfBytes(machine = 62))
         File(paths.lwjglDir, "lwjgl.jar").writeBytes("jar".toByteArray())

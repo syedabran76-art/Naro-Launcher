@@ -23,8 +23,12 @@ android {
 
     externalNativeBuild {
         cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
+            path = file("src/main/jni_pojav/CMakeLists.txt")
         }
+    }
+
+    buildFeatures {
+        prefab = true
     }
 
     compileOptions {
@@ -44,6 +48,7 @@ android {
 dependencies {
     implementation("androidx.annotation:annotation:1.9.0")
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("com.bytedance:bytehook:1.0.10")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

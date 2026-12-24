@@ -165,6 +165,7 @@ object JvmArgBuilder {
             add("-Djava.library.path=$libraryPath")
             add("-Dfml.earlyprogresswindow=false")
             add("-Dloader.disable_forked_guis=true")
+            add("-Dorg.lwjgl.glfw.checkThread0=false")
             add("-Dnaro.renderer=${plan.selectedRendererId}")
         }
 
@@ -182,7 +183,7 @@ object JvmArgBuilder {
 
         val cp = (lwjglJars + gameCp + clientJar).joinToString(":")
 
-        return listOf("${javaHome.absolutePath}/bin/java") +
+        return listOf("java") +
             systemProps +
             passthrough +
             listOf("-cp", cp) +

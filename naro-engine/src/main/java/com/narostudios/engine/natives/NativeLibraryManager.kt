@@ -220,7 +220,7 @@ class NativeLibraryManager(
                 return null
             }
 
-            val bridge = findArm64(listOf("libnaroengine.so"))
+            val bridge = findArm64(listOf("libpojavexec.so", "libexithook.so"))
             val glNames = preferredRenderer?.candidateLibNames ?: ANY_GL_NAMES
             val glLib = findArm64(glNames)
             val openAl = findArm64(listOf("libopenal.so"))

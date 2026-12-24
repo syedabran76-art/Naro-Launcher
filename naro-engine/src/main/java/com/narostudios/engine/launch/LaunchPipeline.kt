@@ -116,7 +116,7 @@ class LaunchPipeline(
         if (!nativeAudit.engineBridgePresent) {
             throw EngineException.Blocked(
                 EngineBlockReason.MISSING_NATIVE_BRIDGE,
-                "NARO ENGINE native bridge (libnaroengine.so) is not packaged in this APK.",
+                "Pojav/Amethyst native bridge (libpojavexec.so) is not packaged in this APK.",
             )
         }
         renderers.requireReady(config.renderer, natives.appNativeDir())
@@ -186,8 +186,8 @@ class LaunchPipeline(
     ) {
         check(!isRunning) { "Game process already running" }
         val nb = NativeBridge(onCursorModeChanged = listener::onCursorModeChanged)
-        if (!nb.load()) {
-            listener.onExit(-1, "Failed to load libnaroengine.so")
+        if (!nb.load(context)) {
+            listener.onExit(-1, "Failed to load libpojavexec.so / libexithook.so")
             return
         }
         bridge = nb
@@ -222,7 +222,7 @@ class LaunchPipeline(
         val glLib = resolvedRenderer.glLibFile
         val eglLib = resolvedRenderer.eglLibFile
 
-        // 9. Configure environment variables for selected renderer & JVM
+        // 9. Configure environment variables for selected renderer & Pojav/Amethyst JVM engine
         listener.onStep(LaunchPipelineStep.CONFIGURE_ENV)
         val baseLibPath = runtimes.buildLibraryPath(javaReady.home, natives.appNativeDir().absolutePath)
         val libPath = (baseLibPath.split(':') + resolvedRenderer.libDir.absolutePath)
@@ -232,6 +232,13 @@ class LaunchPipeline(
         val javaBinDir = File(javaReady.home, "bin").absolutePath
         val existingPath = System.getenv("PATH").orEmpty()
         val fullPath = listOf(javaBinDir, existingPath).filter { it.isNotBlank() }.joinToString(":")
+        val amethystRenderer = when {
+            glLib.name.contains("mobileglues", ignoreCase = true) -> "opengles3_desktopgl"
+            resolvedRenderer.esVersionHint >= 3 -> "opengles3"
+            else -> "opengles2"
+        }
+
+        nb.nativeSetEnv("POJAV_NATIVEDIR", natives.appNativeDir().absolutePath)
         nb.nativeSetEnv("HOME", gameDir.absolutePath)
         nb.nativeSetEnv("JAVA_HOME", javaReady.home.absolutePath)
         nb.nativeSetEnv("TMPDIR", context.cacheDir.absolutePath)
@@ -239,9 +246,18 @@ class LaunchPipeline(
         nb.nativeSetEnv("PATH", fullPath)
         nb.nativeSetEnv("ALSOFT_DRIVERS", "opensl")
         nb.nativeSetEnv("NARO_RENDERER", resolvedRenderer.id)
-        nb.nativeSetEnv("POJAV_RENDERER", resolvedRenderer.env["POJAV_RENDERER"] ?: resolvedRenderer.id)
-        nb.nativeSetEnv("NARO_GL_LIB", glLib.name)
+        nb.nativeSetEnv("AMETHYST_RENDERER", resolvedRenderer.env["AMETHYST_RENDERER"] ?: amethystRenderer)
+        nb.nativeSetEnv("POJAV_RENDERER", resolvedRenderer.env["POJAV_RENDERER"] ?: amethystRenderer)
+        nb.nativeSetEnv("LIBGL_GLES", glLib.name)
         nb.nativeSetEnv("LIBGL_NAME", glLib.absolutePath)
+        nb.nativeSetEnv("POJAVEXEC_EGL", eglLib?.name ?: "libEGL.so")
+        nb.nativeSetEnv("LIBGL_ES", resolvedRenderer.esVersionHint.toString())
+        nb.nativeSetEnv("LIBGL_MIPMAP", "3")
+        nb.nativeSetEnv("LIBGL_NOERROR", "1")
+        nb.nativeSetEnv("LIBGL_NOINTOVLHACK", "1")
+        nb.nativeSetEnv("LIBGL_NORMALIZE", "1")
+        nb.nativeSetEnv("FORCE_VSYNC", "false")
+        nb.nativeSetEnv("MESA_GLSL_CACHE_DIR", context.cacheDir.absolutePath)
         if (eglLib != null) {
             nb.nativeSetEnv("NARO_EGL_LIB", eglLib.absolutePath)
         }
@@ -259,7 +275,7 @@ class LaunchPipeline(
             logger.w("Launch", "Failed to redirect stdio to $logFile (rc=$stdioRc)")
         }
 
-        // 10 & 11. Load renderer/audio libs in strict order, start and monitor JVM process
+        // 10 & 11. Initialize Pojav/Amethyst runtime, load renderer/audio libs, and launch JVM
         Thread({
             val extraHandles = mutableListOf<Long>()
             var glHandle = 0L
@@ -280,33 +296,29 @@ class LaunchPipeline(
                         extraHandles += h
                         logger.i("Launch", "Preloaded dependency library: $dep")
                     } else {
-                        logger.w("Launch", "Optional dependency dlopen failed ($dep): ${nb.nativeGetLastError()}")
+                        logger.w("Launch", "Optional dependency dlopen failed ($dep)")
                     }
                 }
 
                 glHandle = nb.nativeDlopen(glLib.absolutePath)
                 if (glHandle == 0L) {
-                    val err = nb.nativeGetLastError().ifBlank { "unknown dlopen error" }
-                    throw EngineException.LaunchFailure("Failed to load ${glLib.name}: $err")
+                    throw EngineException.LaunchFailure("Failed to load ${glLib.name} via Pojav dlopen")
                 }
                 logger.i("Launch", "Loaded renderer library: ${glLib.name} (${resolvedRenderer.displayName})")
 
                 if (eglLib != null && eglLib.absolutePath != glLib.absolutePath) {
                     eglHandle = nb.nativeDlopen(eglLib.absolutePath)
                     if (eglHandle == 0L) {
-                        val err = nb.nativeGetLastError().ifBlank { "unknown dlopen error" }
-                        throw EngineException.LaunchFailure("Failed to load EGL library ${eglLib.name}: $err")
+                        throw EngineException.LaunchFailure("Failed to load EGL library ${eglLib.name}")
                     }
                     logger.i("Launch", "Loaded renderer EGL library: ${eglLib.name}")
                 }
-
-                nb.nativeRegisterRendererHandle(if (eglHandle != 0L) eglHandle else glHandle, resolvedRenderer.esVersionHint)
 
                 val openAl = nativeAudit.openAlLib
                 if (openAl != null) {
                     alHandle = nb.nativeDlopen(openAl.absolutePath)
                     if (alHandle == 0L) {
-                        logger.w("Launch", "Optional audio library failed to load (${openAl.name}): ${nb.nativeGetLastError()}")
+                        logger.w("Launch", "Optional audio library failed to load (${openAl.name})")
                     } else {
                         logger.i("Launch", "Loaded OpenAL audio library: ${openAl.name}")
                     }
@@ -319,16 +331,20 @@ class LaunchPipeline(
                         EngineBlockReason.NO_JAVA_RUNTIME,
                         "libjli.so not found in ${javaReady.home.absolutePath}",
                     )
-                val jreNativeLibs = runtimes.collectRuntimeNativeLibs(javaReady.home)
-                var preloadedJreCount = 0
-                for (jreLib in jreNativeLibs) {
-                    val h = nb.nativeDlopen(jreLib.absolutePath)
-                    if (h != 0L) {
-                        extraHandles += h
-                        preloadedJreCount++
-                    }
-                }
-                logger.i("Launch", "Preloaded $preloadedJreCount/${jreNativeLibs.size} JRE native libraries")
+
+                nb.nativeInitJavaRuntime(javaReady.home, libPath)
+                nb.nativeSetupPojavLifecycle(
+                    context = context,
+                    exitListener = { code, isSignal ->
+                        val reason = if (isSignal) {
+                            "Native signal $code caught by Pojav abort waiter"
+                        } else if (code != 0) {
+                            "JVM exited with code $code"
+                        } else null
+                        listener.onExit(code, reason)
+                    },
+                )
+
                 val argv = JvmArgBuilder.buildFinalArgv(
                     plan = plan,
                     javaHome = javaReady.home,
@@ -340,13 +356,10 @@ class LaunchPipeline(
                     glLibName = glLib.name,
                     openAlLibPath = if (alHandle != 0L) openAl?.absolutePath else null,
                 )
-                logger.i("Launch", "Starting JVM via JLI_Launch (Java ${javaReady.major}, ${argv.size} args)")
+                logger.i("Launch", "Starting JVM via Pojav VMLauncher (Java ${javaReady.major}, ${argv.size} args)")
                 listener.onStep(LaunchPipelineStep.MONITOR_PROCESS)
                 val code = nb.nativeLaunchJvm(jliPath, argv.toTypedArray())
-                val reason = if (code == 0) null else {
-                    val dlErr = nb.nativeGetLastError()
-                    if (dlErr.isNotBlank()) "JVM exited with code $code ($dlErr)" else "JVM exited with code $code"
-                }
+                val reason = if (code == 0) null else "JVM exited with code $code"
                 listener.onExit(code, reason)
             } catch (t: Throwable) {
                 logger.e("Launch", "JVM launch failed", t)

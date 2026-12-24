@@ -39,7 +39,8 @@ class AndroidDiagnosticsEnv private constructor(
         val dir = File(context.applicationInfo.nativeLibraryDir)
         val audit = com.narostudios.launcher.launcher.engine.NaroEngineBackend.audit(context)
         return linkedMapOf(
-            "libnaroengine.so" to File(dir, "libnaroengine.so").isFile,
+            "libpojavexec.so" to File(dir, "libpojavexec.so").isFile,
+            "libexithook.so" to File(dir, "libexithook.so").isFile,
             "libc++_shared.so" to File(dir, "libc++_shared.so").isFile,
             "GL-to-GLES renderer (libmobileglues/libgl4es/ANGLE)" to (audit.glTranslationLib != null),
             "Android LWJGL3 JARs (1.21)" to audit.missingLwjglJars.isEmpty(),

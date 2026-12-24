@@ -29,7 +29,7 @@ object NaroEngineBackend {
         val natives = NativeLibraryManager(context, paths)
         val report = natives.audit(RendererBackend.fromId(rendererId))
         if (!report.engineBridgePresent) {
-            return BackendStatus.Missing("NARO ENGINE native bridge (libnaroengine.so) is not packaged in this APK.", report)
+            return BackendStatus.Missing("Pojav/Amethyst native bridge (libpojavexec.so) is not packaged in this APK.", report)
         }
         val rendererResolved = runCatching {
             com.narostudios.engine.rendering.RendererManager(paths).resolveForLaunch(rendererId, context, natives.appNativeDir())
