@@ -206,7 +206,7 @@ fun NaroRoot(container: AppContainer, request: MainRequest? = null, onRequestCon
                         },
                     )
 
-                    AnimatedVisibility(visible = tasksExpanded, enter = fadeIn(), exit = fadeOut()) {
+                    androidx.compose.animation.AnimatedVisibility(visible = tasksExpanded, enter = fadeIn(), exit = fadeOut()) {
                         Box(
                             Modifier
                                 .fillMaxSize()
@@ -215,7 +215,7 @@ fun NaroRoot(container: AppContainer, request: MainRequest? = null, onRequestCon
                         )
                     }
 
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = tasksExpanded,
                         enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
                         exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
