@@ -189,7 +189,7 @@ class DiagnosticsLogicTest {
     }
 
     @Test fun stdoutWatcherDrainsCompleteLargeStreamOnStop() {
-        val log = File(tmp.root, "large-stdout.log")
+        val log = File(tmp(), "large-stdout.log")
         val lines = (1..3000).map { "Line $it: " + "x".repeat(120) } // > 360 KB
         log.writeText(lines.joinToString("\n") + "\n")
 
