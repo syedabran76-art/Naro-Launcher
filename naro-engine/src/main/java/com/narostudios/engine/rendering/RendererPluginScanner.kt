@@ -95,7 +95,7 @@ object RendererPluginScanner {
         val envMap = linkedMapOf<String, String>()
         val dlopenList = mutableListOf<String>()
 
-        for (entry in pojawEnv.split(":")) {
+        for (entry in pojavEnv.split(":")) {
             val idx = entry.indexOf('=')
             if (idx <= 0) continue
             val key = entry.substring(0, idx).trim()
