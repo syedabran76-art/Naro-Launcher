@@ -86,6 +86,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     fun setHud(v: Boolean) = viewModelScope.launch { c.settings.setHud(v) }
     fun setShowHotbar(v: Boolean) = viewModelScope.launch { c.settings.setShowHotbar(v) }
     fun setRenderer(r: RendererBackend) = viewModelScope.launch { c.settings.setRenderer(r) }
+    fun setRendererId(id: String) = viewModelScope.launch { c.settings.setRendererId(id) }
     fun setResolutionScale(v: Float) = viewModelScope.launch { c.settings.setResolutionScale(v) }
     fun setTouchSensitivity(v: Float) = viewModelScope.launch { c.settings.setTouchSensitivity(v) }
     fun setControlsOpacity(v: Float) = viewModelScope.launch { c.settings.setControlsOpacity(v) }
@@ -175,10 +176,40 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     fun runtimeStatus(major: Int) = c.runtimeManager.exactStatus(major)
     fun runtimeDistribution(major: Int) = c.runtimeManager.distributionFor(major)
 
+    fun allRenderers() = c.naroEngine.listAllRenderers()
     fun rendererStatus(backend: RendererBackend) = c.naroEngine.renderers.inspect(backend, c.naroEngine.natives.appNativeDir())
     fun rendererDistribution(backend: RendererBackend) = com.narostudios.engine.rendering.RendererCatalog.forBackend(backend)
     fun auditFor(renderer: RendererBackend) = NaroEngineBackend.audit(c.app, renderer)
     fun backendStatusFor(renderer: RendererBackend) = NaroEngineBackend.status(c.app, renderer)
+    fun backendStatusForId(id: String) = NaroEngineBackend.statusForId(c.app, id)
+
+    fun importAnyRenderer(uri: android.net.Uri) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            val fileName = c.app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cur ->
+                if (cur.moveToFirst()) cur.getString(0) else null
+            } ?: uri.lastPathSegment
+            val mf = c.app.contentResolver.openInputStream(uri)?.use { stream ->
+                c.naroEngine.importAnyRenderer(stream, fileNameHint = fileName)
+            } ?: error("Could not open selected renderer file")
+            c.settings.setRendererId(mf.id)
+            com.narostudios.launcher.diag.NaroLog.i("Renderer", "Imported custom renderer ${mf.displayName} (${mf.glLibName})")
+            notice.value = BannerTone.Info to "Imported & selected ${mf.displayName} (${mf.glLibName})."
+        } catch (e: Exception) {
+            com.narostudios.launcher.diag.NaroLog.e("Renderer", "Custom renderer import failed", e)
+            notice.value = BannerTone.Error to e.userMessage()
+        } finally {
+            nativeRevision.value++
+        }
+    }
+
+    fun removeImportedRenderer(id: String) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val removed = c.naroEngine.removeImportedRenderer(id)
+        if (settings.value.selectedRendererId == id) {
+            c.settings.setRenderer(RendererBackend.DEFAULT)
+        }
+        notice.value = BannerTone.Info to if (removed) "Custom renderer removed." else "Renderer not found."
+        nativeRevision.value++
+    }
 
     fun downloadRenderer(backend: RendererBackend) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         rendererBusy.value = backend
@@ -349,7 +380,7 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
                 }
 
                 SettingsTab.GRAPHICS -> {
-                    item { SectionLabel("Renderer Backend (ARM64)") }
+                    item { SectionLabel("Built-in Renderers (ARM64)") }
                     item {
                         Panel(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -373,8 +404,8 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
                                                 }
                                                 Text("${r.description} (${r.license})", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
                                             }
-                                            if (settings.renderer == r) Tag("Selected", Naro.Ember)
-                                            else NaroButton("Use", { vm.setRenderer(r) }, kind = ButtonKind.Quiet)
+                                            if (settings.selectedRendererId == r.id) Tag("Selected", Naro.Ember)
+                                            else NaroButton("Use", { vm.setRendererId(r.id) }, kind = ButtonKind.Quiet)
                                         }
                                         if (isThisRenBusy) {
                                             val p = renProgress
@@ -403,6 +434,46 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
                                             NaroButton("Import .so/.apk", { pickRenderer.launch(arrayOf("*/*")) }, kind = ButtonKind.Quiet, enabled = renBusy == null)
                                             if (rStatus !is com.narostudios.engine.rendering.RendererStatus.Missing) {
                                                 NaroButton("Remove", { vm.removeRenderer(r) }, kind = ButtonKind.Danger, enabled = renBusy == null)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item { SectionLabel("Custom & Plugin Renderers (Zalith / FCL Compatible)") }
+                    item {
+                        val pickAny = androidx.activity.compose.rememberLauncherForActivityResult(
+                            androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                        ) { uri -> if (uri != null) vm.importAnyRenderer(uri) }
+                        val plugins = remember(nativeRev) {
+                            vm.allRenderers().filter { it.sourceKind != com.narostudios.engine.rendering.RendererSourceKind.BUILTIN }
+                        }
+                        Panel(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    "Use any Android ARM64 renderer: install an FCL / Zalith renderer plugin APK on your device, or import any .apk / .zip / .so renderer bundle directly (MobileGlues, NGGL4ES, GL4ES, Kopper/Zink, ANGLE).",
+                                    color = Naro.PaperDim,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                NaroButton("Import Any Renderer (.apk / .zip / .so)", { pickAny.launch(arrayOf("*/*")) }, kind = ButtonKind.Primary)
+                                if (plugins.isEmpty()) {
+                                    Text("No external renderer plugins detected or imported yet.", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+                                } else {
+                                    plugins.forEach { p ->
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Column(Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text(p.displayName, color = Naro.Paper, style = MaterialTheme.typography.titleSmall)
+                                                    Tag(if (p.sourceKind == com.narostudios.engine.rendering.RendererSourceKind.APK_PLUGIN) "APK Plugin" else "Imported", Naro.Lichen)
+                                                }
+                                                Text(p.description, color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            if (settings.selectedRendererId == p.id) Tag("Selected", Naro.Ember)
+                                            else NaroButton("Use", { vm.setRendererId(p.id) }, kind = ButtonKind.Quiet)
+                                            if (p.canRemove) {
+                                                NaroButton("Remove", { vm.removeImportedRenderer(p.id) }, kind = ButtonKind.Danger)
                                             }
                                         }
                                     }
@@ -605,13 +676,13 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
                                 Mono("NARO Launcher ${BuildConfig.VERSION_NAME}")
                                 Mono("${EngineBrand.NAME} ${EngineBrand.VERSION} · ${EngineBrand.PRODUCT_LINE}")
                                 Text("Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
-                                val curBackend = remember(nativeRev, settings.renderer) { vm.backendStatusFor(settings.renderer) }
+                                val curBackend = remember(nativeRev, settings.selectedRendererId) { vm.backendStatusForId(settings.selectedRendererId) }
                                 when (curBackend) {
                                     BackendStatus.Ready -> Tag("NARO ENGINE ready", Naro.Lichen)
                                     is BackendStatus.Missing -> Banner("NARO ENGINE prerequisites incomplete", curBackend.reason, BannerTone.Warning)
                                 }
-                                val audit = remember(nativeRev, settings.renderer) { vm.auditFor(settings.renderer) }
-                                Text("Native runtime audit (${settings.renderer.displayName}):", color = Naro.Paper, style = MaterialTheme.typography.labelSmall)
+                                val audit = remember(nativeRev, settings.selectedRendererId) { vm.auditFor(settings.renderer) }
+                                Text("Native runtime audit (${settings.selectedRendererId}):", color = Naro.Paper, style = MaterialTheme.typography.labelSmall)
                                 Mono("• libnaroengine.so: ${if (audit.engineBridgePresent) "ARM64 ready" else "missing"}", if (audit.engineBridgePresent) Naro.Lichen else Naro.Rust)
                                 Mono("• Renderer lib: ${audit.glTranslationLib?.name ?: "missing (${settings.renderer.candidateLibNames.joinToString()})"}", if (audit.glTranslationLib != null) Naro.Lichen else Naro.Amber)
                                 Mono("• Android LWJGL3 JARs: ${if (audit.lwjglAndroidJars.isNotEmpty()) "${audit.lwjglAndroidJars.size} installed" else "missing (runtimes/lwjgl)"}", if (audit.lwjglAndroidJars.isNotEmpty()) Naro.Lichen else Naro.Amber)

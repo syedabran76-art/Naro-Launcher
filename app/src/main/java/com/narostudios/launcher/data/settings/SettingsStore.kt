@@ -22,6 +22,7 @@ data class AppSettings(
     val showPerformanceHud: Boolean = false,
     val globalRamMb: Int = 0,
     val renderer: RendererBackend = RendererBackend.MOBILEGLUES,
+    val selectedRendererId: String = renderer.id,
     val resolutionScale: Float = 1.0f,
     val touchSensitivity: Float = 1.0f,
     val controlsOpacity: Float = 0.75f,
@@ -50,7 +51,8 @@ class SettingsStore(private val context: Context) {
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
-        val r = RendererBackend.fromId(p[K.renderer])
+        val rawRenderer = p[K.renderer]
+        val r = RendererBackend.fromId(rawRenderer)
         val overrides = buildMap {
             p.asMap().forEach { (key, value) ->
                 if (key.name.startsWith(K.JAVA_OVERRIDE_PREFIX) && value is Int && value > 0) {
@@ -66,6 +68,7 @@ class SettingsStore(private val context: Context) {
             showPerformanceHud = p[K.hud] ?: false,
             globalRamMb = p[K.ram] ?: 0,
             renderer = r,
+            selectedRendererId = rawRenderer ?: r.id,
             resolutionScale = (p[K.resScale] ?: 1.0f).coerceIn(0.25f, 1.0f),
             touchSensitivity = (p[K.touchSens] ?: 1.0f).coerceIn(0.2f, 3.0f),
             controlsOpacity = (p[K.ctrlOpacity] ?: 0.75f).coerceIn(0.1f, 1.0f),
@@ -86,6 +89,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setHud(v: Boolean) = edit { it[K.hud] = v }
     suspend fun setGlobalRam(mb: Int) = edit { it[K.ram] = mb }
     suspend fun setRenderer(r: RendererBackend) = edit { it[K.renderer] = r.id }
+    suspend fun setRendererId(id: String) = edit { it[K.renderer] = id }
     suspend fun setResolutionScale(v: Float) = edit { it[K.resScale] = v.coerceIn(0.25f, 1.0f) }
     suspend fun setTouchSensitivity(v: Float) = edit { it[K.touchSens] = v.coerceIn(0.2f, 3.0f) }
     suspend fun setControlsOpacity(v: Float) = edit { it[K.ctrlOpacity] = v.coerceIn(0.1f, 1.0f) }

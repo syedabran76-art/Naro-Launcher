@@ -121,6 +121,8 @@ class NaroEngine(
 
     fun removeJavaRuntime(major: Int): Boolean = runtimes.remove(major)
 
+    fun listAllRenderers() = renderers.listAllRenderers(context, natives.appNativeDir())
+
     suspend fun downloadRenderer(
         backend: RendererBackend,
         onProgress: suspend (EngineProgress) -> Unit = {},
@@ -131,7 +133,16 @@ class NaroEngine(
         stream: InputStream,
     ): RendererStatus.Ready = renderers.importLibrary(backend, stream)
 
+    suspend fun importAnyRenderer(
+        stream: InputStream,
+        fileNameHint: String? = null,
+        displayNameHint: String? = null,
+    ): com.narostudios.engine.rendering.CustomRendererManifest =
+        renderers.importAnyRenderer(stream, fileNameHint, displayNameHint)
+
     fun removeRenderer(backend: RendererBackend): Boolean = renderers.remove(backend)
+
+    fun removeImportedRenderer(id: String): Boolean = renderers.removeImportedPlugin(id)
 
     suspend fun downloadLwjgl3(
         onProgress: suspend (EngineProgress) -> Unit = {},

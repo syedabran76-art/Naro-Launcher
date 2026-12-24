@@ -4,6 +4,7 @@ import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.GLES20
 import kotlinx.serialization.Serializable
+import java.io.File
 
 @Serializable
 enum class RendererBackend(
@@ -48,6 +49,53 @@ enum class RendererBackend(
             entries.firstOrNull { it.id == id } ?: DEFAULT
     }
 }
+
+enum class RendererSourceKind {
+    BUILTIN,
+    IMPORTED_PLUGIN,
+    APK_PLUGIN,
+}
+
+@Serializable
+data class CustomRendererManifest(
+    val id: String,
+    val displayName: String,
+    val glLibName: String,
+    val eglLibName: String? = null,
+    val dlopenLibs: List<String> = emptyList(),
+    val env: Map<String, String> = emptyMap(),
+    val source: String = "manual-import",
+    val installedAtMs: Long = 0L,
+    val sizeBytes: Long = 0L,
+)
+
+data class AvailableRenderer(
+    val id: String,
+    val displayName: String,
+    val description: String,
+    val license: String,
+    val sourceKind: RendererSourceKind,
+    val backend: RendererBackend? = null,
+    val ready: Boolean,
+    val statusLabel: String,
+    val glLibName: String? = null,
+    val eglLibName: String? = null,
+    val packageName: String? = null,
+    val canDownload: Boolean = false,
+    val canRemove: Boolean = false,
+)
+
+data class ResolvedLaunchRenderer(
+    val id: String,
+    val displayName: String,
+    val backendHint: RendererBackend,
+    val glLibFile: File,
+    val eglLibFile: File?,
+    val libDir: File,
+    val dlopenLibs: List<String>,
+    val env: Map<String, String>,
+    val esVersionHint: Int,
+)
 
 data class GlesCapabilities(
     val vendor: String,

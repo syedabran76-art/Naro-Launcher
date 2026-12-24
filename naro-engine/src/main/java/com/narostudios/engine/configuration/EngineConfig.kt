@@ -33,6 +33,7 @@ data class GameLaunchConfig(
     val ramMb: Int = 2048,
     val extraJvmArgs: List<String> = emptyList(),
     val renderer: RendererBackend = RendererBackend.MOBILEGLUES,
+    val selectedRendererId: String = renderer.id,
     val resolutionScale: Float = 1.0f,
     val customWidth: Int? = null,
     val customHeight: Int? = null,

@@ -98,6 +98,7 @@ data class HomeUi(
     val versions: List<InstalledVersionEntity> = emptyList(),
     val account: AccountEntity? = null,
     val renderer: RendererBackend = RendererBackend.MOBILEGLUES,
+    val selectedRendererId: String = renderer.id,
     val downloads: List<DownloadEntity> = emptyList(),
     val launch: LaunchState = LaunchState.Idle,
 )
@@ -118,6 +119,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             versions = vers,
             account = accs.firstOrNull { it.uuid == s.selectedAccountUuid } ?: accs.firstOrNull(),
             renderer = s.renderer,
+            selectedRendererId = s.selectedRendererId,
             downloads = dls,
             launch = LaunchState.Idle,
         )
@@ -345,7 +347,7 @@ private fun InstanceHeroCard(
                 }
                 Column {
                     Text("RENDERER", style = MaterialTheme.typography.labelSmall, color = Naro.PaperDim)
-                    Mono(ui.renderer.displayName)
+                    Mono(ui.selectedRendererId.removePrefix("custom:").removePrefix("apk:"))
                 }
                 Column {
                     Text("PROFILE", style = MaterialTheme.typography.labelSmall, color = Naro.PaperDim)
@@ -362,8 +364,8 @@ private fun EngineStatusCard(
     ui: HomeUi,
     onGoSettings: () -> Unit,
 ) {
-    val audit = remember(ui.renderer) { NaroEngineBackend.audit(container.app, ui.renderer) }
-    val backendStatus = remember(ui.renderer) { NaroEngineBackend.status(container.app, ui.renderer) }
+    val audit = remember(ui.selectedRendererId) { NaroEngineBackend.audit(container.app, ui.renderer) }
+    val backendStatus = remember(ui.selectedRendererId) { NaroEngineBackend.statusForId(container.app, ui.selectedRendererId) }
     val ready = backendStatus == BackendStatus.Ready
 
     Panel(
@@ -382,7 +384,7 @@ private fun EngineStatusCard(
                 }
                 Text(
                     if (ready) {
-                        "${ui.renderer.displayName} · LWJGL3 (${audit.lwjglNativeLibs.size} ARM64 libs) · Bridge ready"
+                        "${ui.selectedRendererId} · LWJGL3 (${audit.lwjglNativeLibs.size} ARM64 libs) · Bridge ready"
                     } else {
                         (backendStatus as? BackendStatus.Missing)?.reason ?: "Check renderer, LWJGL3, or Java runtime in Settings."
                     },

@@ -1,5 +1,6 @@
 package com.narostudios.engine.rendering
 
+import android.content.Context
 import com.narostudios.engine.core.ElfInspector
 import com.narostudios.engine.core.EngineBlockReason
 import com.narostudios.engine.core.EngineException
@@ -302,6 +303,335 @@ class RendererManager(
         }
     }
 
+    private fun pluginsRootDir(): File = File(paths.nativesDir, "plugins")
+
+    fun listImportedPlugins(): List<CustomRendererManifest> {
+        val root = pluginsRootDir()
+        if (!root.isDirectory) return emptyList()
+        val out = ArrayList<CustomRendererManifest>()
+        root.listFiles()?.forEach { dir ->
+            if (!dir.isDirectory) return@forEach
+            val mf = File(dir, PLUGIN_MANIFEST_FILE)
+            if (!mf.isFile) return@forEach
+            runCatching { EngineJson.decodeFromString(CustomRendererManifest.serializer(), mf.readText()) }
+                .getOrNull()
+                ?.let { m ->
+                    val gl = File(dir, m.glLibName)
+                    if (gl.isFile && ElfInspector.inspect(gl).isAndroidArm64) {
+                        out += m
+                    }
+                }
+        }
+        return out.sortedBy { it.displayName.lowercase() }
+    }
+
+    fun listAllRenderers(context: Context? = null, appNativeDir: File? = null): List<AvailableRenderer> {
+        val out = ArrayList<AvailableRenderer>()
+        for (b in RendererBackend.entries) {
+            val st = inspect(b, appNativeDir)
+            val ready = st is RendererStatus.Ready
+            val label = when (st) {
+                is RendererStatus.Ready -> "ready"
+                is RendererStatus.IncompatibleArch -> "wrong arch (${st.arch})"
+                is RendererStatus.Missing -> "missing"
+            }
+            out += AvailableRenderer(
+                id = b.id,
+                displayName = b.displayName,
+                description = b.description,
+                license = b.license,
+                sourceKind = RendererSourceKind.BUILTIN,
+                backend = b,
+                ready = ready,
+                statusLabel = label,
+                glLibName = (st as? RendererStatus.Ready)?.file?.name ?: b.candidateLibNames.firstOrNull(),
+                canDownload = RendererCatalog.forBackend(b) != null,
+                canRemove = st !is RendererStatus.Missing,
+            )
+        }
+        for (p in listImportedPlugins()) {
+            out += AvailableRenderer(
+                id = p.id,
+                displayName = p.displayName,
+                description = "Imported ARM64 renderer (${p.glLibName}${p.eglLibName?.let { ", EGL: $it" } ?: ""})",
+                license = "Imported",
+                sourceKind = RendererSourceKind.IMPORTED_PLUGIN,
+                ready = true,
+                statusLabel = "ready",
+                glLibName = p.glLibName,
+                eglLibName = p.eglLibName,
+                canDownload = false,
+                canRemove = true,
+            )
+        }
+        if (context != null) {
+            for (apk in RendererPluginScanner.scan(context)) {
+                out += AvailableRenderer(
+                    id = apk.id,
+                    displayName = apk.displayName,
+                    description = apk.summary,
+                    license = "APK Plugin",
+                    sourceKind = RendererSourceKind.APK_PLUGIN,
+                    ready = true,
+                    statusLabel = "plugin ready",
+                    glLibName = apk.glLibName,
+                    eglLibName = apk.eglLibName,
+                    packageName = apk.packageName,
+                    canDownload = false,
+                    canRemove = false,
+                )
+            }
+        }
+        return out
+    }
+
+    /**
+     * Imports ANY Android ARM64 renderer plugin from an `.apk`, `.zip`, or raw `.so` stream.
+     * Supports arbitrary library filenames (MobileGlues, NGGL4ES, GL4ES, Kopper/Zink, ANGLE, etc.)
+     * and multi-library bundles (GL + EGL + companion dependencies).
+     */
+    suspend fun importAnyRenderer(
+        input: InputStream,
+        fileNameHint: String? = null,
+        displayNameHint: String? = null,
+    ): CustomRendererManifest = withContext(Dispatchers.IO) {
+        val buf = BufferedInputStream(input, 64 * 1024)
+        buf.mark(4)
+        val magic = ByteArray(4)
+        val read = buf.read(magic)
+        buf.reset()
+        val isZip = read >= 2 && magic[0] == 'P'.code.toByte() && magic[1] == 'K'.code.toByte()
+
+        val rawSlug = (fileNameHint ?: displayNameHint ?: "custom-renderer-${System.currentTimeMillis()}")
+            .substringBeforeLast('.')
+            .lowercase()
+            .replace(Regex("[^a-z0-9_-]+"), "-")
+            .trim('-')
+            .ifEmpty { "custom-${System.currentTimeMillis()}" }
+        val pluginId = "custom:$rawSlug"
+        val pluginDir = SafePath.resolve(pluginsRootDir(), rawSlug)
+        val stagingDir = File(pluginsRootDir(), ".$rawSlug.staging")
+        stagingDir.deleteRecursively()
+        stagingDir.mkdirs()
+
+        try {
+            val extractedLibs = mutableListOf<File>()
+            if (isZip) {
+                val arm64Entries = mutableListOf<File>()
+                val genericSoEntries = mutableListOf<File>()
+                ZipInputStream(buf).use { zip ->
+                    var entry = zip.nextEntry
+                    var count = 0
+                    while (entry != null) {
+                        count++
+                        require(count <= MAX_ARCHIVE_ENTRIES) { "Renderer archive has too many entries (>$MAX_ARCHIVE_ENTRIES)." }
+                        val norm = entry.name.replace('\\', '/').removePrefix("./")
+                        if (!entry.isDirectory && norm.endsWith(".so")) {
+                            val isOtherArch = norm.contains("armeabi") || norm.contains("x86") || norm.contains("mips")
+                            if (!isOtherArch) {
+                                val baseName = SafePath.fileName(norm)
+                                val outFile = SafePath.resolve(stagingDir, baseName)
+                                copyLimited(zip, outFile)
+                                if (ElfInspector.inspect(outFile).isAndroidArm64) {
+                                    if (norm.contains("arm64-v8a")) arm64Entries += outFile else genericSoEntries += outFile
+                                } else {
+                                    outFile.delete()
+                                }
+                            }
+                        }
+                        zip.closeEntry()
+                        entry = zip.nextEntry
+                    }
+                }
+                extractedLibs += if (arm64Entries.isNotEmpty()) arm64Entries else genericSoEntries
+            } else {
+                val soName = (fileNameHint?.takeIf { it.endsWith(".so") } ?: "lib${rawSlug}.so")
+                    .let { SafePath.fileName(it) }
+                val outFile = SafePath.resolve(stagingDir, soName)
+                copyLimited(buf, outFile)
+                val elf = ElfInspector.inspect(outFile)
+                if (!elf.isAndroidArm64) {
+                    throw EngineException.Blocked(
+                        EngineBlockReason.INCOMPATIBLE_ARCHITECTURE,
+                        "Rejected $soName: detected ${elf.archName}, expected Android arm64-v8a ELF64.",
+                    )
+                }
+                extractedLibs += outFile
+            }
+
+            if (extractedLibs.isEmpty()) {
+                throw EngineException.Unsupported(
+                    "No Android ARM64 (arm64-v8a) .so renderer libraries were found in the selected file.",
+                )
+            }
+
+            val names = extractedLibs.map { it.name }
+            val glLib = pickPrimaryGlLib(names)
+            val eglLib = pickEglLib(names, glLib)
+            val extraDlopen = names.filter { it != glLib && it != eglLib }
+            val env = inferDefaultEnv(glLib, eglLib, pluginDir)
+            val totalSize = extractedLibs.sumOf { it.length() }
+
+            pluginDir.deleteRecursively()
+            if (!stagingDir.renameTo(pluginDir)) {
+                stagingDir.copyRecursively(pluginDir, overwrite = true)
+                stagingDir.deleteRecursively()
+            }
+
+            val manifest = CustomRendererManifest(
+                id = pluginId,
+                displayName = displayNameHint?.takeIf { it.isNotBlank() } ?: prettifyName(rawSlug, glLib),
+                glLibName = glLib,
+                eglLibName = eglLib,
+                dlopenLibs = extraDlopen,
+                env = env,
+                source = "imported:${fileNameHint ?: "stream"}",
+                installedAtMs = System.currentTimeMillis(),
+                sizeBytes = totalSize,
+            )
+            File(pluginDir, PLUGIN_MANIFEST_FILE).writeText(
+                EngineJson.encodeToString(CustomRendererManifest.serializer(), manifest),
+            )
+            manifest
+        } catch (t: Throwable) {
+            stagingDir.deleteRecursively()
+            throw t
+        }
+    }
+
+    fun removeImportedPlugin(id: String): Boolean {
+        val slug = id.removePrefix("custom:")
+        val dir = runCatching { SafePath.resolve(pluginsRootDir(), slug) }.getOrNull() ?: return false
+        return dir.isDirectory && dir.deleteRecursively()
+    }
+
+    fun resolveForLaunch(
+        rendererId: String,
+        context: Context? = null,
+        appNativeDir: File? = null,
+    ): ResolvedLaunchRenderer {
+        if (rendererId.startsWith("apk:") && context != null) {
+            val apk = RendererPluginScanner.scan(context).firstOrNull { it.id == rendererId }
+                ?: throw EngineException.Blocked(
+                    EngineBlockReason.MISSING_GL_TRANSLATION,
+                    "Installed renderer plugin ($rendererId) was not found. Reinstall the plugin APK or choose another renderer.",
+                )
+            val glFile = if (apk.glLibName.startsWith("/")) File(apk.glLibName) else File(apk.nativeLibraryDir, apk.glLibName)
+            if (!glFile.isFile) {
+                throw EngineException.Blocked(
+                    EngineBlockReason.MISSING_GL_TRANSLATION,
+                    "Plugin ${apk.displayName} is missing ${apk.glLibName} in ${apk.nativeLibraryDir.absolutePath}.",
+                )
+            }
+            val eglFile = apk.eglLibName?.let { e -> if (e.startsWith("/")) File(e) else File(apk.nativeLibraryDir, e) }?.takeIf { it.isFile }
+            val esHint = if (apk.env["LIBGL_ES"] == "2") 2 else 3
+            return ResolvedLaunchRenderer(
+                id = apk.id,
+                displayName = apk.displayName,
+                backendHint = RendererBackend.CUSTOM_GL,
+                glLibFile = glFile,
+                eglLibFile = eglFile,
+                libDir = apk.nativeLibraryDir,
+                dlopenLibs = apk.dlopenLibs,
+                env = apk.env,
+                esVersionHint = esHint,
+            )
+        }
+
+        if (rendererId.startsWith("custom:")) {
+            val slug = rendererId.removePrefix("custom:")
+            val dir = SafePath.resolve(pluginsRootDir(), slug)
+            val mf = File(dir, PLUGIN_MANIFEST_FILE)
+            if (!mf.isFile) {
+                throw EngineException.Blocked(
+                    EngineBlockReason.MISSING_GL_TRANSLATION,
+                    "Imported renderer ($rendererId) is missing. Re-import it in Settings > Graphics & LWJGL.",
+                )
+            }
+            val manifest = EngineJson.decodeFromString(CustomRendererManifest.serializer(), mf.readText())
+            val glFile = SafePath.resolve(dir, manifest.glLibName)
+            if (!glFile.isFile || !ElfInspector.inspect(glFile).isAndroidArm64) {
+                throw EngineException.Blocked(
+                    EngineBlockReason.MISSING_GL_TRANSLATION,
+                    "Imported renderer ${manifest.displayName} (${manifest.glLibName}) is missing or not ARM64.",
+                )
+            }
+            val eglFile = manifest.eglLibName?.let { SafePath.resolve(dir, it) }?.takeIf { it.isFile }
+            val esHint = if (manifest.env["LIBGL_ES"] == "2") 2 else 3
+            return ResolvedLaunchRenderer(
+                id = manifest.id,
+                displayName = manifest.displayName,
+                backendHint = RendererBackend.CUSTOM_GL,
+                glLibFile = glFile,
+                eglLibFile = eglFile,
+                libDir = dir,
+                dlopenLibs = manifest.dlopenLibs,
+                env = manifest.env,
+                esVersionHint = esHint,
+            )
+        }
+
+        val backend = RendererBackend.fromId(rendererId)
+        val ready = requireReady(backend, appNativeDir)
+        val esHint = if (backend == RendererBackend.GLES_TRANSLATION) 2 else 3
+        return ResolvedLaunchRenderer(
+            id = backend.id,
+            displayName = backend.displayName,
+            backendHint = backend,
+            glLibFile = ready.file,
+            eglLibFile = null,
+            libDir = ready.file.parentFile ?: paths.nativesDir,
+            dlopenLibs = emptyList(),
+            env = RendererCatalog.envFor(backend, ready.file.name),
+            esVersionHint = esHint,
+        )
+    }
+
+    private fun copyLimited(input: InputStream, dest: File) {
+        dest.outputStream().buffered().use { out ->
+            val buf = ByteArray(32 * 1024)
+            var total = 0L
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                require(total <= MAX_LIB_BYTES) { "Renderer library exceeds maximum size limit." }
+                out.write(buf, 0, n)
+            }
+        }
+    }
+
+    private fun pickPrimaryGlLib(names: List<String>): String {
+        val priorities = listOf("mobileglues", "nggl4es", "gl4es", "osmesa", "libgl.", "glesv2_angle", "gles")
+        for (p in priorities) {
+            names.firstOrNull { it.lowercase().contains(p) && !it.lowercase().contains("egl") }?.let { return it }
+        }
+        return names.firstOrNull { !it.lowercase().startsWith("libegl") && !it.lowercase().contains("c++_shared") } ?: names.first()
+    }
+
+    private fun pickEglLib(names: List<String>, glLib: String): String? =
+        names.firstOrNull { it != glLib && it.lowercase().startsWith("libegl") }
+
+    private fun inferDefaultEnv(glLib: String, eglLib: String?, pluginDir: File): Map<String, String> {
+        val lower = glLib.lowercase()
+        val eglLower = eglLib?.lowercase().orEmpty()
+        return when {
+            lower.contains("mobileglues") -> linkedMapOf("MG_DIR_PATH" to "mobileglues", "MG_DISABLE_ANGLE" to "1", "LIBGL_ES" to "3")
+            lower.contains("gl4es") -> linkedMapOf("LIBGL_ES" to "2", "LIBGL_MIPMAP" to "3", "LIBGL_NORMALIZE" to "1", "LIBGL_SILENTSTUB" to "1")
+            lower.contains("osmesa") || eglLower.contains("mesa") -> linkedMapOf(
+                "LIBGL_ES" to "3",
+                "MESA_LOADER_DRIVER_OVERRIDE" to "zink",
+                "LIB_MESA_NAME" to File(pluginDir, glLib).absolutePath,
+            )
+            else -> linkedMapOf("LIBGL_ES" to "3")
+        }
+    }
+
+    private fun prettifyName(slug: String, glLib: String): String =
+        slug.split('-', '_').filter { it.isNotBlank() }.joinToString(" ") { w ->
+            w.replaceFirstChar { it.uppercase() }
+        }.ifBlank { glLib }
+
     private fun metaFile(backend: RendererBackend): File =
         File(paths.nativesDir, ".naro-renderer-${backend.id}.json")
 
@@ -318,5 +648,6 @@ class RendererManager(
     companion object {
         private const val MAX_ARCHIVE_ENTRIES = 5_000
         private const val MAX_LIB_BYTES = 128L * 1024L * 1024L
+        private const val PLUGIN_MANIFEST_FILE = ".naro-plugin.json"
     }
 }

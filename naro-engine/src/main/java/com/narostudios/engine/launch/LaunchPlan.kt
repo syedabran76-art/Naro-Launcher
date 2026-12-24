@@ -18,6 +18,7 @@ data class LaunchPlan(
     val classpath: List<String>,
     val unresolvedVariables: Set<String>,
     val renderer: RendererBackend = RendererBackend.MOBILEGLUES,
+    val selectedRendererId: String = renderer.id,
     val resolutionScale: Float = 1.0f,
     val javaOverride: Int? = null,
 )
@@ -43,6 +44,7 @@ data class LaunchContext(
     val clientId: String = "",
     val xuid: String = "",
     val renderer: RendererBackend = RendererBackend.MOBILEGLUES,
+    val selectedRendererId: String = renderer.id,
     val resolutionScale: Float = 1.0f,
     val javaOverride: Int? = null,
     val launcherName: String = EngineBrand.NAME,
@@ -122,6 +124,7 @@ object LaunchPlanBuilder {
             classpath = ctx.classpath,
             unresolvedVariables = unresolved,
             renderer = ctx.renderer,
+            selectedRendererId = ctx.selectedRendererId,
             resolutionScale = ctx.resolutionScale,
             javaOverride = ctx.javaOverride,
         )
@@ -162,7 +165,7 @@ object JvmArgBuilder {
             add("-Djava.library.path=$libraryPath")
             add("-Dfml.earlyprogresswindow=false")
             add("-Dloader.disable_forked_guis=true")
-            add("-Dnaro.renderer=${plan.renderer.id}")
+            add("-Dnaro.renderer=${plan.selectedRendererId}")
         }
 
         val passthrough = ArrayList<String>()

@@ -21,26 +21,31 @@ object NaroEngineBackend {
         return NativeLibraryManager(context, paths).audit(preferredRenderer)
     }
 
-    fun status(context: Context, preferredRenderer: RendererBackend? = null): BackendStatus {
-        val report = audit(context, preferredRenderer)
-        return when {
-            !report.engineBridgePresent ->
-                BackendStatus.Missing("NARO ENGINE native bridge (libnaroengine.so) is not packaged in this APK.", report)
-            report.glTranslationLib == null -> {
-                val label = preferredRenderer?.displayName ?: "OpenGL-to-GLES renderer"
-                BackendStatus.Missing(
-                    "$label is not installed in runtimes/natives. Download MobileGlues or import a renderer library in Tune > Renderers (ARM64).",
-                    report,
-                )
-            }
-            !report.hasLwjglComplete -> {
-                val parts = buildList {
-                    if (report.missingLwjglJars.isNotEmpty()) add("missing JARs: ${report.missingLwjglJars.joinToString()}")
-                    if (report.missingLwjglNatives.isNotEmpty()) add("missing ARM64 .so libs: ${report.missingLwjglNatives.joinToString()}")
-                }
-                BackendStatus.Missing("Android LWJGL 3.3.3 is incomplete (${parts.joinToString("; ")}). Download or import it in Tune > Renderers.", report)
-            }
-            else -> BackendStatus.Ready
+    fun status(context: Context, preferredRenderer: RendererBackend? = null): BackendStatus =
+        statusForId(context, preferredRenderer?.id ?: RendererBackend.DEFAULT.id)
+
+    fun statusForId(context: Context, rendererId: String): BackendStatus {
+        val paths = EnginePaths(context.filesDir, context.cacheDir)
+        val natives = NativeLibraryManager(context, paths)
+        val report = natives.audit(RendererBackend.fromId(rendererId))
+        if (!report.engineBridgePresent) {
+            return BackendStatus.Missing("NARO ENGINE native bridge (libnaroengine.so) is not packaged in this APK.", report)
         }
+        val rendererResolved = runCatching {
+            com.narostudios.engine.rendering.RendererManager(paths).resolveForLaunch(rendererId, context, natives.appNativeDir())
+        }
+        if (rendererResolved.isFailure) {
+            val msg = rendererResolved.exceptionOrNull()?.message
+                ?: "Selected renderer ($rendererId) is not installed. Download or import a renderer in Settings > Graphics & LWJGL."
+            return BackendStatus.Missing(msg, report)
+        }
+        if (!report.hasLwjglComplete) {
+            val parts = buildList {
+                if (report.missingLwjglJars.isNotEmpty()) add("missing JARs: ${report.missingLwjglJars.joinToString()}")
+                if (report.missingLwjglNatives.isNotEmpty()) add("missing ARM64 .so libs: ${report.missingLwjglNatives.joinToString()}")
+            }
+            return BackendStatus.Missing("Android LWJGL 3.3.3 is incomplete (${parts.joinToString("; ")}). Download or import it in Settings > Graphics & LWJGL.", report)
+        }
+        return BackendStatus.Ready
     }
 }

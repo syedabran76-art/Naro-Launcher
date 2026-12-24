@@ -161,6 +161,7 @@ class LaunchPipeline(
             width = config.customWidth,
             height = config.customHeight,
             renderer = config.renderer,
+            selectedRendererId = config.selectedRendererId,
             resolutionScale = config.resolutionScale,
             javaOverride = config.javaOverride,
         )
@@ -200,15 +201,15 @@ class LaunchPipeline(
             return
         }
 
-        val rendererReady = try {
-            renderers.requireReady(plan.renderer, natives.appNativeDir())
+        val resolvedRenderer = try {
+            renderers.resolveForLaunch(plan.selectedRendererId, context, natives.appNativeDir())
         } catch (t: Throwable) {
             cleanupBridge(nb)
             listener.onExit(-1, t.message ?: "Selected renderer unavailable")
             return
         }
 
-        val nativeAudit = natives.audit(preferredRenderer = plan.renderer)
+        val nativeAudit = natives.audit(preferredRenderer = resolvedRenderer.backendHint)
         if (!nativeAudit.hasLwjglComplete) {
             cleanupBridge(nb)
             listener.onExit(
@@ -218,17 +219,27 @@ class LaunchPipeline(
             return
         }
 
-        val glLib = rendererReady.file
+        val glLib = resolvedRenderer.glLibFile
+        val eglLib = resolvedRenderer.eglLibFile
 
         // 9. Configure environment variables for selected renderer & JVM
         listener.onStep(LaunchPipelineStep.CONFIGURE_ENV)
-        val libPath = runtimes.buildLibraryPath(javaReady.home, natives.appNativeDir().absolutePath)
+        val baseLibPath = runtimes.buildLibraryPath(javaReady.home, natives.appNativeDir().absolutePath)
+        val libPath = listOf(resolvedRenderer.libDir.absolutePath, baseLibPath)
+            .distinct()
+            .joinToString(":")
         nb.nativeSetEnv("HOME", gameDir.absolutePath)
         nb.nativeSetEnv("JAVA_HOME", javaReady.home.absolutePath)
         nb.nativeSetEnv("TMPDIR", context.cacheDir.absolutePath)
         nb.nativeSetEnv("LD_LIBRARY_PATH", libPath)
-        nb.nativeSetEnv("NARO_RENDERER", plan.renderer.id)
-        RendererCatalog.envFor(plan.renderer, glLib.name).forEach { (k, v) ->
+        nb.nativeSetEnv("NARO_RENDERER", resolvedRenderer.id)
+        nb.nativeSetEnv("POJAV_RENDERER", resolvedRenderer.env["POJAV_RENDERER"] ?: resolvedRenderer.id)
+        nb.nativeSetEnv("NARO_GL_LIB", glLib.name)
+        nb.nativeSetEnv("LIBGL_NAME", glLib.absolutePath)
+        if (eglLib != null) {
+            nb.nativeSetEnv("NARO_EGL_LIB", eglLib.absolutePath)
+        }
+        resolvedRenderer.env.forEach { (k, v) ->
             nb.nativeSetEnv(k, v)
         }
 
@@ -244,21 +255,46 @@ class LaunchPipeline(
 
         // 10 & 11. Load renderer/audio libs in strict order, start and monitor JVM process
         Thread({
+            val extraHandles = mutableListOf<Long>()
             var glHandle = 0L
+            var eglHandle = 0L
             var alHandle = 0L
             try {
                 listener.onStep(LaunchPipelineStep.START_PROCESS)
-                if (plan.renderer == com.narostudios.engine.rendering.RendererBackend.MOBILEGLUES) {
+                if (glLib.name.contains("mobileglues", ignoreCase = true) || resolvedRenderer.env.containsKey("MG_DIR_PATH")) {
                     File(gameDir, "mobileglues").mkdirs()
                 }
                 nb.nativeChdir(gameDir.absolutePath)
+
+                for (dep in resolvedRenderer.dlopenLibs) {
+                    val depFile = if (dep.startsWith("/")) File(dep) else File(resolvedRenderer.libDir, dep)
+                    val target = if (depFile.isFile) depFile.absolutePath else dep
+                    val h = nb.nativeDlopen(target)
+                    if (h != 0L) {
+                        extraHandles += h
+                        logger.i("Launch", "Preloaded dependency library: $dep")
+                    } else {
+                        logger.w("Launch", "Optional dependency dlopen failed ($dep): ${nb.nativeGetLastError()}")
+                    }
+                }
 
                 glHandle = nb.nativeDlopen(glLib.absolutePath)
                 if (glHandle == 0L) {
                     val err = nb.nativeGetLastError().ifBlank { "unknown dlopen error" }
                     throw EngineException.LaunchFailure("Failed to load ${glLib.name}: $err")
                 }
-                logger.i("Launch", "Loaded renderer library: ${glLib.name} (${plan.renderer.displayName})")
+                logger.i("Launch", "Loaded renderer library: ${glLib.name} (${resolvedRenderer.displayName})")
+
+                if (eglLib != null && eglLib.absolutePath != glLib.absolutePath) {
+                    eglHandle = nb.nativeDlopen(eglLib.absolutePath)
+                    if (eglHandle == 0L) {
+                        val err = nb.nativeGetLastError().ifBlank { "unknown dlopen error" }
+                        throw EngineException.LaunchFailure("Failed to load EGL library ${eglLib.name}: $err")
+                    }
+                    logger.i("Launch", "Loaded renderer EGL library: ${eglLib.name}")
+                }
+
+                nb.nativeRegisterRendererHandle(if (eglHandle != 0L) eglHandle else glHandle, resolvedRenderer.esVersionHint)
 
                 val openAl = nativeAudit.openAlLib
                 if (openAl != null) {
@@ -301,7 +337,10 @@ class LaunchPipeline(
                 listener.onExit(-1, t.message ?: t.javaClass.simpleName)
             } finally {
                 if (alHandle != 0L) nb.nativeCloseDl(alHandle)
+                if (eglHandle != 0L) nb.nativeCloseDl(eglHandle)
                 if (glHandle != 0L) nb.nativeCloseDl(glHandle)
+                extraHandles.asReversed().forEach { nb.nativeCloseDl(it) }
+                nb.nativeShutdownGraphics()
                 cleanupBridge(nb)
             }
         }, "naro-engine-jvm").start()

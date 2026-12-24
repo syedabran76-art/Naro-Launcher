@@ -187,7 +187,7 @@ class LaunchController(
                 extraJvmArgs = PerformanceProfiles.jvmArgs(javaMajor) + inst.extraJvmArgs.split(' ').filter { it.isNotBlank() },
             )
             val p = LaunchPlanBuilder.build(merged, ctx).copy(
-                renderer = appSettings.renderer.id,
+                renderer = appSettings.selectedRendererId,
                 resolutionScale = appSettings.resolutionScale,
                 javaOverride = appSettings.javaOverrideFor(inst.id),
             )
@@ -197,17 +197,17 @@ class LaunchController(
         }
 
         val planFile = stage(sid, Stage.PREPARE_NATIVES) {
-            when (val s = NaroEngineBackend.status(context, appSettings.renderer)) {
+            when (val s = NaroEngineBackend.statusForId(context, appSettings.selectedRendererId)) {
                 is BackendStatus.Missing -> {
                     val reason = when {
                         s.audit != null && !s.audit.engineBridgePresent -> BlockReason.NO_NATIVE_BACKEND
                         s.audit != null && s.audit.glTranslationLib == null -> BlockReason.MISSING_GL_TRANSLATION
                         s.audit != null && !s.audit.hasLwjglComplete -> BlockReason.MISSING_LWJGL_ANDROID
-                        else -> BlockReason.NO_NATIVE_BACKEND
+                        else -> BlockReason.MISSING_GL_TRANSLATION
                     }
                     throw NaroException.Blocked(reason, s.reason)
                 }
-                BackendStatus.Ready -> NaroLog.i("Launch", "NARO ENGINE native libraries ready (${appSettings.renderer.displayName})")
+                BackendStatus.Ready -> NaroLog.i("Launch", "NARO ENGINE native libraries ready (${appSettings.selectedRendererId})")
             }
             val f = File(paths.instanceDir(inst.id), "naro-launch.json")
             f.writeText(NaroJson.encodeToString(LaunchPlan.serializer(), plan))

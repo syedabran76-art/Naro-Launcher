@@ -253,4 +253,87 @@ class RendererAndExecutionTest {
         assertTrue(cpIdx > 0)
         assertEquals("/runtimes/lwjgl/lwjgl.jar:/libs/a.jar:/versions/1.21/1.21.jar", argv[cpIdx + 1])
     }
+
+    @Test
+    fun fclZalithPluginMetadataParsesGlEglDlopenAndEnv() {
+        val nativeDir = File(tmp.root, "apk-plugin/lib/arm64").apply { mkdirs() }
+        val arm64Elf = fakeArm64Elf()
+        File(nativeDir, "libOSMesa.so").writeBytes(arm64Elf)
+
+        val parsed = com.narostudios.engine.rendering.RendererPluginScanner.parseMetadata(
+            packageName = "com.example.zinkplugin",
+            appName = "Kopper Zink",
+            rendererSpec = "zink:libOSMesa.so:/libEGL_mesa.so",
+            description = "Kopper Zink (Vulkan)",
+            pojavEnv = "POJAV_RENDERER=mesa_zink:LIBGL_ES=3:MESA_LOADER_DRIVER_OVERRIDE=zink:LIB_MESA_NAME=libOSMesa.so:DLOPEN=libc++_shared.so,libgallium_dri.so",
+            nativeLibraryDir = nativeDir,
+            minMcVersion = "1.17",
+            maxMcVersion = "1.21.4",
+        )
+        assertNotNull(parsed)
+        assertEquals("apk:com.example.zinkplugin", parsed!!.id)
+        assertEquals("libOSMesa.so", parsed.glLibName)
+        assertEquals(File(nativeDir, "libEGL_mesa.so").absolutePath, parsed.eglLibName)
+        assertEquals(listOf("libc++_shared.so", "libgallium_dri.so"), parsed.dlopenLibs)
+        assertEquals("3", parsed.env["LIBGL_ES"])
+        assertEquals("zink", parsed.env["MESA_LOADER_DRIVER_OVERRIDE"])
+        assertEquals(File(nativeDir, "libOSMesa.so").absolutePath, parsed.env["LIB_MESA_NAME"])
+        assertEquals("1.17", parsed.minMcVersion)
+        assertEquals("1.21.4", parsed.maxMcVersion)
+    }
+
+    @Test
+    fun importAnyRendererSupportsArbitraryMultiLibBundleAndResolveForLaunch() = kotlinx.coroutines.runBlocking {
+        val paths = EnginePaths(tmp.newFolder("files"), tmp.newFolder("cache"))
+        val manager = RendererManager(paths)
+        val arm64Elf = fakeArm64Elf()
+
+        val zipBytes = java.io.ByteArrayOutputStream().apply {
+            java.util.zip.ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(java.util.zip.ZipEntry("lib/arm64-v8a/libnggl4es.so"))
+                zos.write(arm64Elf)
+                zos.closeEntry()
+                zos.putNextEntry(java.util.zip.ZipEntry("lib/arm64-v8a/libEGL_ng.so"))
+                zos.write(arm64Elf)
+                zos.closeEntry()
+                zos.putNextEntry(java.util.zip.ZipEntry("lib/arm64-v8a/libc++_shared.so"))
+                zos.write(arm64Elf)
+                zos.closeEntry()
+            }
+        }.toByteArray()
+
+        val manifest = manager.importAnyRenderer(
+            input = java.io.ByteArrayInputStream(zipBytes),
+            fileNameHint = "NGGL4ES-Plugin.apk",
+        )
+        assertEquals("custom:nggl4es-plugin", manifest.id)
+        assertEquals("libnggl4es.so", manifest.glLibName)
+        assertEquals("libEGL_ng.so", manifest.eglLibName)
+        assertEquals(listOf("libc++_shared.so"), manifest.dlopenLibs)
+
+        val listed = manager.listAllRenderers().firstOrNull { it.id == manifest.id }
+        assertNotNull(listed)
+        assertTrue(listed!!.ready)
+        assertTrue(listed.canRemove)
+
+        val resolved = manager.resolveForLaunch(manifest.id)
+        assertEquals("libnggl4es.so", resolved.glLibFile.name)
+        assertEquals("libEGL_ng.so", resolved.eglLibFile?.name)
+        assertEquals(listOf("libc++_shared.so"), resolved.dlopenLibs)
+
+        assertTrue(manager.removeImportedPlugin(manifest.id))
+        assertNull(manager.listAllRenderers().firstOrNull { it.id == manifest.id })
+    }
+
+    private fun fakeArm64Elf(): ByteArray = ByteArray(64).apply {
+        this[0] = 0x7f
+        this[1] = 'E'.code.toByte()
+        this[2] = 'L'.code.toByte()
+        this[3] = 'F'.code.toByte()
+        this[4] = 2 // ELFCLASS64
+        this[5] = 1 // ELFDATA2LSB
+        this[6] = 1 // EV_CURRENT
+        this[18] = 0xB7.toByte() // EM_AARCH64
+        this[19] = 0x00
+    }
 }

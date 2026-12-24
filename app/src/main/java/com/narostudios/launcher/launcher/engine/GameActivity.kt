@@ -314,6 +314,7 @@ class GameActivity : ComponentActivity() {
             classpath = appPlan.classpath,
             unresolvedVariables = appPlan.unresolvedVariables,
             renderer = RendererBackend.fromId(appPlan.renderer),
+            selectedRendererId = appPlan.renderer,
             resolutionScale = appPlan.resolutionScale,
             javaOverride = appPlan.javaOverride,
         )
