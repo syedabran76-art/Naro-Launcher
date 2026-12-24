@@ -133,8 +133,10 @@ class NativeLibraryManager(
             }
         }
         if (paths.nativesDir.isDirectory) {
+            val bundleNatives = setOf("libfreetype.so", "libopenal.so", "libpojavexec.so")
             paths.nativesDir.listFiles()?.forEach { f ->
-                if (f.isFile && f.name.startsWith("liblwjgl") && f.name.endsWith(".so") && f.delete()) {
+                val isBundleSo = f.name.startsWith("liblwjgl") || f.name in bundleNatives
+                if (isBundleSo && f.name.endsWith(".so") && f.delete()) {
                     removed = true
                 }
             }

@@ -27,7 +27,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
-        // Pojav-derived runtimes ship arm64 natives only.
+        // NARO ENGINE targets Android arm64-v8a runtimes and graphics libraries.
         ndk { abiFilters += listOf("arm64-v8a") }
         val msClientId = secret("NARO_MS_CLIENT_ID").trim().replace("\"", "").replace("\\", "")
         buildConfigField("String", "MS_CLIENT_ID", "\"$msClientId\"")
