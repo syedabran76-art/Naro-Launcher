@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 
 /** Real launch stages. Each is advanced only by an actual backend event (see LaunchController / GameActivity / StageDetector). */
 enum class Stage(val label: String, val timeoutSec: Int) {
+    PREPARING_LAUNCH("Preparing launch", 30),
     PREPARE_DIR("Preparing game directory", 30),
     CHECK_JAVA("Checking Java runtime", 240),      // may include unpacking a bundled runtime
     CHECK_FILES("Checking Minecraft files", 180),
@@ -13,8 +14,11 @@ enum class Stage(val label: String, val timeoutSec: Int) {
     START_JVM("Starting JVM", 90),
     INIT_MINECRAFT("Initializing Minecraft", 180),
     INIT_GRAPHICS("Initializing graphics", 180),
+    INIT_GLFW("Initializing GLFW", 90),
+    INIT_RENDERER("Initializing renderer", 90),
     LOADING_MAIN_MENU("Loading main menu", 180),
     GAME_STARTED("Game started", 300),
+    WORLD_LOADED("World loaded", 300),
 }
 
 enum class StageStatus { STARTED, COMPLETED, FAILED }
@@ -41,7 +45,7 @@ data class StageView(val stage: Stage, val status: StageStatus?, val startedAt: 
 
 data class SessionState(val stages: List<StageView>, val current: Stage?, val lastCompleted: Stage?, val failed: StageView?) {
     val started get() = stages.any { it.status != null }
-    val launched get() = stages.last().status == StageStatus.COMPLETED
+    val launched get() = stages.any { (it.stage == Stage.GAME_STARTED || it.stage == Stage.WORLD_LOADED) && it.status == StageStatus.COMPLETED }
 }
 
 object SessionTracker {

@@ -279,6 +279,15 @@ Java_com_narostudios_engine_launch_NativeBridge_nativeLaunchJvm(
     }
 
     const char* prog = (argc > 0 && argv[0]) ? argv[0] : "java";
+    const char* java_home_env = getenv("JAVA_HOME");
+    const char* ld_path_env = getenv("LD_LIBRARY_PATH");
+    NARO_LOGI("Calling JLI_Launch: jli=%s argc=%d prog=%s JAVA_HOME=%s",
+              jliPath, (int)argc, prog, java_home_env ? java_home_env : "(null)");
+    fprintf(stderr, "[NARO/JNI] JLI_Launch jli=%s argc=%d prog=%s JAVA_HOME=%s\n",
+            jliPath, (int)argc, prog, java_home_env ? java_home_env : "(null)");
+    fprintf(stderr, "[NARO/JNI] LD_LIBRARY_PATH=%s\n",
+            ld_path_env ? ld_path_env : "(null)");
+    fflush(stderr);
     int rc = jli_launch(
         (int)argc, argv,
         0, NULL,

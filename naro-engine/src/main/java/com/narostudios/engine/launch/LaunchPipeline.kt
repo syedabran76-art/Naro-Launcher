@@ -225,13 +225,19 @@ class LaunchPipeline(
         // 9. Configure environment variables for selected renderer & JVM
         listener.onStep(LaunchPipelineStep.CONFIGURE_ENV)
         val baseLibPath = runtimes.buildLibraryPath(javaReady.home, natives.appNativeDir().absolutePath)
-        val libPath = listOf(resolvedRenderer.libDir.absolutePath, baseLibPath)
+        val libPath = (baseLibPath.split(':') + resolvedRenderer.libDir.absolutePath)
+            .filter { it.isNotBlank() }
             .distinct()
             .joinToString(":")
+        val javaBinDir = File(javaReady.home, "bin").absolutePath
+        val existingPath = System.getenv("PATH").orEmpty()
+        val fullPath = listOf(javaBinDir, existingPath).filter { it.isNotBlank() }.joinToString(":")
         nb.nativeSetEnv("HOME", gameDir.absolutePath)
         nb.nativeSetEnv("JAVA_HOME", javaReady.home.absolutePath)
         nb.nativeSetEnv("TMPDIR", context.cacheDir.absolutePath)
         nb.nativeSetEnv("LD_LIBRARY_PATH", libPath)
+        nb.nativeSetEnv("PATH", fullPath)
+        nb.nativeSetEnv("ALSOFT_DRIVERS", "opensl")
         nb.nativeSetEnv("NARO_RENDERER", resolvedRenderer.id)
         nb.nativeSetEnv("POJAV_RENDERER", resolvedRenderer.env["POJAV_RENDERER"] ?: resolvedRenderer.id)
         nb.nativeSetEnv("NARO_GL_LIB", glLib.name)
@@ -313,6 +319,16 @@ class LaunchPipeline(
                         EngineBlockReason.NO_JAVA_RUNTIME,
                         "libjli.so not found in ${javaReady.home.absolutePath}",
                     )
+                val jreNativeLibs = runtimes.collectRuntimeNativeLibs(javaReady.home)
+                var preloadedJreCount = 0
+                for (jreLib in jreNativeLibs) {
+                    val h = nb.nativeDlopen(jreLib.absolutePath)
+                    if (h != 0L) {
+                        extraHandles += h
+                        preloadedJreCount++
+                    }
+                }
+                logger.i("Launch", "Preloaded $preloadedJreCount/${jreNativeLibs.size} JRE native libraries")
                 val argv = JvmArgBuilder.buildFinalArgv(
                     plan = plan,
                     javaHome = javaReady.home,

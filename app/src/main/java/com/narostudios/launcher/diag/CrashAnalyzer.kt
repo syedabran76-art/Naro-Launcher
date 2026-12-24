@@ -60,22 +60,28 @@ object StageDetector {
     data class Hit(val stage: Stage, val status: StageStatus, val detail: String)
 
     fun onLine(line: String): Hit? = when {
-        Regex("Error occurred during initialization of VM|Could not create the Java Virtual Machine").containsMatchIn(line) ->
+        Regex("Error occurred during initialization of VM|Could not create the Java Virtual Machine|Error: trying to exec").containsMatchIn(line) ->
             Hit(Stage.START_JVM, StageStatus.FAILED, line.trim().take(200))
         Regex("Could not find or load main class|ClassNotFoundException: net\\.minecraft\\.client\\.main\\.Main|UnsupportedClassVersionError|Exception in thread \"main\"").containsMatchIn(line) ->
             Hit(Stage.INIT_MINECRAFT, StageStatus.FAILED, line.trim().take(200))
-        Regex("GLFW error|Failed to initialize GLFW|Failed to create the GLFW window|eglMakeCurrent|eglCreateContext|Unable to create a context").containsMatchIn(line) ->
-            Hit(Stage.INIT_GRAPHICS, StageStatus.FAILED, line.trim().take(200))
+        Regex("GLFW error|Failed to initialize GLFW|Failed to create the GLFW window").containsMatchIn(line) ->
+            Hit(Stage.INIT_GLFW, StageStatus.FAILED, line.trim().take(200))
+        Regex("eglMakeCurrent|eglCreateContext|Unable to create a context").containsMatchIn(line) ->
+            Hit(Stage.INIT_RENDERER, StageStatus.FAILED, line.trim().take(200))
         line.contains("Setting user:") || line.contains("Environment:") || line.contains("Loading Minecraft") ->
             Hit(Stage.INIT_MINECRAFT, StageStatus.STARTED, line.trim().take(140))
         line.contains("Backend library: LWJGL") ->
-            Hit(Stage.INIT_GRAPHICS, StageStatus.STARTED, line.substringAfter("Backend library:").trim())
+            Hit(Stage.INIT_GLFW, StageStatus.STARTED, line.substringAfter("Backend library:").trim())
+        line.contains("Loaded renderer library:") || Regex("MobileGlues|GL4ES|ANGLE").containsMatchIn(line) ->
+            Hit(Stage.INIT_RENDERER, StageStatus.STARTED, line.trim().take(140))
         Regex("Created: \\d+x\\d+x\\d+ minecraft:textures/atlas").containsMatchIn(line) ->
-            Hit(Stage.INIT_GRAPHICS, StageStatus.COMPLETED, "Texture atlas created")
+            Hit(Stage.INIT_RENDERER, StageStatus.COMPLETED, "Texture atlas created")
         line.contains("OpenAL initialized") || line.contains("Reloading ResourceManager") ->
             Hit(Stage.LOADING_MAIN_MENU, StageStatus.STARTED, line.trim().take(140))
         line.contains("Sound engine started") ->
             Hit(Stage.GAME_STARTED, StageStatus.COMPLETED, "Sound engine started (client finished loading)")
+        line.contains("Starting integrated minecraft server") || line.contains("Preparing level") || Regex("Loaded \\d+ advancements").containsMatchIn(line) ->
+            Hit(Stage.WORLD_LOADED, StageStatus.COMPLETED, line.trim().take(140))
         else -> null
     }
 }

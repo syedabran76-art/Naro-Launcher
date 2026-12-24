@@ -293,4 +293,21 @@ class JavaRuntimeManagerTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun buildLibraryPathPutsJvmDirFirstAndCollectsPreloadOrder() = runTest {
+        val paths = newPaths()
+        val mgr = JavaRuntimeManager(paths)
+        val ready = mgr.installFromArchive(21, ByteArrayInputStream(buildRuntimeTarXz("21.0.1")))
+
+        val libPath = mgr.buildLibraryPath(ready.home, "/app/lib/arm64").split(':')
+        val jvmDir = ready.libJvm!!.parentFile!!.absolutePath
+        val javaDir = File(ready.home, "lib/libjava.so").parentFile!!.absolutePath
+        assertEquals("libjvm.so dir must be first in LD_LIBRARY_PATH to prevent OpenJDK JLI re-exec", jvmDir, libPath.first())
+        assertTrue(libPath.indexOf(javaDir) in 1 until libPath.indexOf("/app/lib/arm64"))
+
+        val preloadNames = mgr.collectRuntimeNativeLibs(ready.home).map { it.name }
+        assertTrue(preloadNames.indexOf("libjli.so") < preloadNames.indexOf("libjvm.so"))
+        assertTrue(preloadNames.indexOf("libjvm.so") < preloadNames.indexOf("libjava.so"))
+    }
 }

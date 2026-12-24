@@ -148,6 +148,7 @@ fun LaunchConsoleOverlay(
     onCopyLogs: (String) -> Unit,
     onExportLogs: (String) -> Unit,
     onCancelLaunch: () -> Unit,
+    onShareLogs: (String) -> Unit = onExportLogs,
 ) {
     NaroTheme {
         if (minimized) {
@@ -172,9 +173,9 @@ fun LaunchConsoleOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.Terminal, contentDescription = "Open Console", tint = Naro.Ember, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Terminal, contentDescription = "Open Log Output", tint = Naro.Ember, modifier = Modifier.size(16.dp))
                         Text(
-                            text = "Console · $currentLabel",
+                            text = "Log Output · $currentLabel",
                             style = MaterialTheme.typography.labelLarge,
                             color = Naro.Paper,
                             maxLines = 1,
@@ -190,6 +191,8 @@ fun LaunchConsoleOverlay(
         var minSeverity by remember { mutableStateOf(Severity.DEBUG) }
         var query by remember { mutableStateOf("") }
         var autoScroll by remember { mutableStateOf(true) }
+        var outputEnabled by remember { mutableStateOf(true) }
+        var expanded by remember { mutableStateOf(true) }
         var showStages by remember { mutableStateOf(false) }
 
         val filtered by remember(lines, minSeverity, query) {
@@ -234,18 +237,19 @@ fun LaunchConsoleOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Naro.Ink.copy(alpha = 0.94f))
+                .background(if (expanded) Naro.Ink.copy(alpha = 0.94f) else Naro.Ink.copy(alpha = 0.45f))
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(10.dp),
+            contentAlignment = if (expanded) Alignment.Center else Alignment.TopCenter,
         ) {
             Surface(
-                modifier = Modifier.fillMaxSize(),
+                modifier = if (expanded) Modifier.fillMaxSize() else Modifier.fillMaxWidth().fillMaxHeight(0.55f),
                 shape = Naro.Cut,
                 color = Naro.Panel,
                 border = BorderStroke(1.dp, Naro.Line),
             ) {
                 Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Header row: version, profile, runtime, renderer, minimize, cancel
+                    // Header row: Log Output title, metadata, stage toggle, expand/collapse, Close, Exit
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -254,14 +258,14 @@ fun LaunchConsoleOverlay(
                         Icon(Icons.Rounded.Terminal, contentDescription = null, tint = Naro.Ember, modifier = Modifier.size(20.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = "${meta?.baseVersion ?: "Minecraft"} (${meta?.loader ?: "vanilla"}) · ${meta?.profileName ?: "Profile"}",
+                                text = "Log Output · ${meta?.baseVersion ?: "Minecraft"} (${meta?.loader ?: "vanilla"})",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Naro.Paper,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "Java $javaMajor · $rendererName · $currentStageLabel ($completedCount/$totalStages)",
+                                text = "${meta?.profileName ?: "Profile"} · Java $javaMajor · $rendererName · $currentStageLabel ($completedCount/$totalStages)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (sessionState?.failed != null) Naro.Rust else Naro.PaperDim,
                                 maxLines = 1,
@@ -275,7 +279,8 @@ fun LaunchConsoleOverlay(
                                 tint = Naro.PaperDim,
                             )
                         }
-                        NaroButton("Minimize", onToggleMinimize, kind = ButtonKind.Quiet)
+                        NaroButton(if (expanded) "Collapse" else "Expand", { expanded = !expanded }, kind = ButtonKind.Quiet)
+                        NaroButton("Close", onToggleMinimize, kind = ButtonKind.Quiet)
                         NaroButton(if (exited) "Return" else "Cancel", onCancelLaunch, kind = ButtonKind.Danger)
                     }
 
@@ -345,10 +350,15 @@ fun LaunchConsoleOverlay(
                         Spacer(Modifier.width(4.dp))
 
                         NaroButton(
-                            text = if (autoScroll) "Auto-scroll ON" else "Paused",
+                            text = if (autoScroll) "AUTO-SCROLL ON" else "AUTO-SCROLL OFF",
                             onClick = { autoScroll = !autoScroll },
                             kind = if (autoScroll) ButtonKind.Primary else ButtonKind.Quiet,
                             icon = if (autoScroll) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        )
+                        NaroButton(
+                            text = if (outputEnabled) "OUTPUT ON" else "OUTPUT OFF",
+                            onClick = { outputEnabled = !outputEnabled },
+                            kind = if (outputEnabled) ButtonKind.Primary else ButtonKind.Quiet,
                         )
                         NaroButton(
                             text = "Copy",
@@ -370,6 +380,15 @@ fun LaunchConsoleOverlay(
                             kind = ButtonKind.Quiet,
                             icon = Icons.Rounded.SaveAlt,
                         )
+                        NaroButton(
+                            text = "Share",
+                            onClick = {
+                                val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+                                val txt = filtered.joinToString("\n") { "[${fmt.format(Date(it.timestampMs))}] [${it.severity.tag.trim()}] ${it.text}" }
+                                onShareLogs(txt)
+                            },
+                            kind = ButtonKind.Quiet,
+                        )
                     }
 
                     OutlinedTextField(
@@ -389,7 +408,15 @@ fun LaunchConsoleOverlay(
                             .background(Color(0xFF0A0D10))
                             .border(0.75.dp, Naro.Line, Naro.CutSmall),
                     ) {
-                        if (filtered.isEmpty()) {
+                        if (!outputEnabled) {
+                            Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "Visual output paused (OUTPUT OFF) · Logs are still captured and saved (${lines.size} lines).",
+                                    color = Naro.PaperDim,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        } else if (filtered.isEmpty()) {
                             Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                                 Text(
                                     text = if (lines.isEmpty()) "Waiting for JVM / Minecraft output…" else "No log lines match the current filter.",

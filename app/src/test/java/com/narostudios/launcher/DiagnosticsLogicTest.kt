@@ -113,10 +113,11 @@ class DiagnosticsLogicTest {
         assertEquals(Stage.INIT_NARO_ENGINE, SessionTracker.stalled(s, Stage.INIT_NARO_ENGINE.timeoutSec * 1000L + 1))
     }
 
-    @Test fun launchedOnlyWhenFinalStageCompleted() {
-        val all = Stage.entries.flatMapIndexed { i, st -> listOf(ev(i * 2L, st, StageStatus.STARTED), ev(i * 2L + 1, st, StageStatus.COMPLETED)) }
-        assertTrue(SessionTracker.derive(all).launched)
-        assertFalse(SessionTracker.derive(all.dropLast(1)).launched)
+    @Test fun launchedOnlyWhenGameStartedOrWorldLoadedCompleted() {
+        val upToMenu = Stage.entries.filter { it.ordinal <= Stage.GAME_STARTED.ordinal }
+            .flatMapIndexed { i, st -> listOf(ev(i * 2L, st, StageStatus.STARTED), ev(i * 2L + 1, st, StageStatus.COMPLETED)) }
+        assertTrue(SessionTracker.derive(upToMenu).launched)
+        assertFalse(SessionTracker.derive(upToMenu.dropLast(1)).launched)
     }
 
     // ---- analysis ---------------------------------------------------------------------------------
@@ -135,9 +136,12 @@ class DiagnosticsLogicTest {
 
     @Test fun stageDetectorRecognisesRealMinecraftLinesOnly() {
         assertEquals(Stage.INIT_MINECRAFT, StageDetector.onLine("[12:00:00] [Render thread/INFO] (Minecraft) Setting user: Alex")!!.stage)
-        assertEquals(Stage.INIT_GRAPHICS, StageDetector.onLine("[Render thread/INFO] (Minecraft) Backend library: LWJGL version 3.3.3")!!.stage)
+        assertEquals(Stage.INIT_GLFW, StageDetector.onLine("[Render thread/INFO] (Minecraft) Backend library: LWJGL version 3.3.3")!!.stage)
+        assertEquals(Stage.INIT_RENDERER, StageDetector.onLine("Created: 1024x512x0 minecraft:textures/atlas/blocks.png-atlas")!!.stage)
         assertEquals(StageStatus.COMPLETED, StageDetector.onLine("Sound engine started")!!.status)
+        assertEquals(Stage.WORLD_LOADED, StageDetector.onLine("Starting integrated minecraft server")!!.stage)
         assertEquals(StageStatus.FAILED, StageDetector.onLine("Error occurred during initialization of VM")!!.status)
+        assertEquals(Stage.START_JVM, StageDetector.onLine("Error: trying to exec /data/data/com.narostudios.launcher.debug/files/runtimes/java/jre21/bin/java.")!!.stage)
         assertNull(StageDetector.onLine("[main/INFO]: random chatter"))
     }
 

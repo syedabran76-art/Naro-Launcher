@@ -346,16 +346,47 @@ class JavaRuntimeManager(
     fun metadata(major: Int): JavaRuntimeMetadata? = readMetadata(paths.javaHome(major))
 
     fun buildLibraryPath(javaHome: File, appNativeDir: String): String {
+        // OpenJDK libjli CreateExecutionEnvironment() checks whether LD_LIBRARY_PATH
+        // already starts with the JVM/JRE lib directories; if not, it calls ExecJRE
+        // (execv .../bin/java) which Android 10-16 SELinux rejects with EACCES.
         val dirs = listOfNotNull(
+            findLib(javaHome, "libjvm.so")?.parentFile?.absolutePath,
             findLib(javaHome, "libjava.so")?.parentFile?.absolutePath,
             findLib(javaHome, "libjli.so")?.parentFile?.absolutePath,
-            findLib(javaHome, "libjvm.so")?.parentFile?.absolutePath,
             paths.nativesDir.absolutePath,
             appNativeDir,
             "/system/lib64",
             "/vendor/lib64",
         ).distinct()
         return dirs.joinToString(":")
+    }
+
+    /**
+     * Collects core JRE native libraries in deterministic preload order for Android Bionic,
+     * followed by remaining runtime `.so` libraries so `JLI_Launch` resolves symbols in-process.
+     */
+    fun collectRuntimeNativeLibs(javaHome: File): List<File> {
+        val priorityNames = listOf(
+            "libjli.so",
+            "libjvm.so",
+            "libfreetype.so",
+            "libverify.so",
+            "libjava.so",
+            "libnet.so",
+            "libnio.so",
+            "libawt.so",
+            "libawt_headless.so",
+            "libfontmanager.so",
+        )
+        val ordered = LinkedHashMap<String, File>()
+        for (name in priorityNames) {
+            findLib(javaHome, name)?.let { ordered[it.absolutePath] = it }
+        }
+        javaHome.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".so") }
+            .sortedBy { it.absolutePath }
+            .forEach { ordered.putIfAbsent(it.absolutePath, it) }
+        return ordered.values.toList()
     }
 
     fun defaultJvmFlags(javaMajor: Int): List<String> = buildList {
