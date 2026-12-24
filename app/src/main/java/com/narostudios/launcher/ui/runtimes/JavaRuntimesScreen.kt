@@ -33,19 +33,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
+import com.narostudios.engine.runtime.JavaRuntimeStatus
 import com.narostudios.launcher.AppContainer
 import com.narostudios.launcher.ui.components.Banner
+import com.narostudios.launcher.ui.components.BannerTone
 import com.narostudios.launcher.ui.components.ButtonKind
 import com.narostudios.launcher.ui.components.NaroButton
-import com.narostudios.launcher.ui.components.SectionHeading
-import com.narostudios.launcher.ui.components.StatusBadge
+import com.narostudios.launcher.ui.components.SectionLabel
+import com.narostudios.launcher.ui.components.Tag
 import com.narostudios.launcher.ui.naroViewModel
 import com.narostudios.launcher.ui.settings.SettingsViewModel
 import com.narostudios.launcher.ui.theme.Naro
 
 @Composable
 fun JavaRuntimesScreen(container: AppContainer) {
-    val vm: SettingsViewModel = naroViewModel { SettingsViewModel(container) }
+    val vm: SettingsViewModel = naroViewModel(container) { SettingsViewModel(container) }
     val notice by vm.notice.collectAsState()
     val settings by vm.settings.collectAsState()
     val instance by vm.instance.collectAsState()
@@ -77,13 +79,22 @@ fun JavaRuntimesScreen(container: AppContainer) {
         }
 
         notice?.let { (tone, msg) ->
-            item { Banner(tone = tone, text = msg, onDismiss = vm::dismiss) }
+            item {
+                Banner(
+                    title = if (tone == BannerTone.Error) "Runtime Error" else "Java Runtime",
+                    body = msg,
+                    tone = tone,
+                    action = { NaroButton("Dismiss", vm::dismiss, kind = ButtonKind.Quiet) },
+                )
+            }
         }
 
-        item { SectionHeading("Available Runtimes") }
+        item { SectionLabel("Available Runtimes") }
 
         items(majors, key = { "$it-$rev" }) { major ->
             val st = remember(major, rev) { vm.runtimeStatus(major) }
+            val ready = st as? JavaRuntimeStatus.Ready
+            val installed = ready != null
             val dist = remember(major) { vm.runtimeDistribution(major) }
             val isBusy = busyMajor == major
             val overrideMajor = instance?.let { settings.javaOverrideFor(it.id) }
@@ -114,21 +125,21 @@ fun JavaRuntimesScreen(container: AppContainer) {
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            StatusBadge(
-                                label = if (st.installed) "INSTALLED (${st.abi ?: "arm64"})" else "NOT INSTALLED",
-                                color = if (st.installed) Naro.Lichen else Naro.Rust,
+                            Tag(
+                                text = if (installed) "INSTALLED (arm64)" else "NOT INSTALLED",
+                                color = if (installed) Naro.Lichen else Naro.Rust,
                             )
                             if (isSelectedOverride) {
-                                StatusBadge("OVERRIDE", Naro.Ember)
+                                Tag("OVERRIDE", Naro.Ember)
                             }
                         }
                     }
 
                     Text(
-                        text = if (st.installed) {
-                            "Version: ${st.detectedVersion ?: "OpenJDK $major"} · libjli: ${if (st.hasJli) "OK" else "Missing"} · libjvm: ${if (st.hasJvm) "OK" else "Missing"}"
+                        text = if (ready != null) {
+                            "Version: ${ready.detectedVersion ?: "OpenJDK $major"} · libjli: ${if (ready.libJli != null) "OK" else "Missing"} · libjvm: OK"
                         } else {
-                            "Source: ${dist?.label ?: "Official Android ARM64 Bionic JRE"} (SHA-256 verified)"
+                            "Source: ${dist?.displayName ?: "Official Android ARM64 Bionic JRE"} (SHA-256 verified)"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = Naro.PaperDim,
@@ -136,7 +147,7 @@ fun JavaRuntimesScreen(container: AppContainer) {
 
                     if (isBusy && progress != null) {
                         val p = progress!!
-                        val frac = if (p.totalBytes > 0) (p.bytesDone.toFloat() / p.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+                        val frac = p.fraction ?: 0f
                         LinearProgressIndicator(
                             progress = { frac },
                             modifier = Modifier.fillMaxWidth().height(5.dp).clip(Naro.Pill),
@@ -144,7 +155,7 @@ fun JavaRuntimesScreen(container: AppContainer) {
                             trackColor = Naro.Line,
                             strokeCap = StrokeCap.Round,
                         )
-                        Text(p.phase, style = MaterialTheme.typography.labelSmall, color = Naro.Ember)
+                        Text(p.stage, style = MaterialTheme.typography.labelSmall, color = Naro.Ember)
                     }
 
                     Row(
@@ -153,10 +164,10 @@ fun JavaRuntimesScreen(container: AppContainer) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         NaroButton(
-                            text = if (st.installed) "Reinstall / Update" else "Download",
+                            text = if (installed) "Reinstall / Update" else "Download",
                             onClick = { vm.downloadRuntime(major) },
                             enabled = busyMajor == null,
-                            kind = if (st.installed) ButtonKind.Quiet else ButtonKind.Primary,
+                            kind = if (installed) ButtonKind.Quiet else ButtonKind.Primary,
                             icon = Icons.Rounded.Download,
                         )
                         NaroButton(
@@ -169,7 +180,7 @@ fun JavaRuntimesScreen(container: AppContainer) {
                             kind = ButtonKind.Quiet,
                             icon = Icons.Rounded.UploadFile,
                         )
-                        if (st.installed && instance != null) {
+                        if (installed && instance != null) {
                             NaroButton(
                                 text = if (isSelectedOverride) "Use Auto" else "Use for Instance",
                                 onClick = {
@@ -179,7 +190,7 @@ fun JavaRuntimesScreen(container: AppContainer) {
                                 icon = Icons.Rounded.CheckCircle,
                             )
                         }
-                        if (st.installed) {
+                        if (installed) {
                             NaroButton(
                                 text = "Remove",
                                 onClick = { vm.removeRuntime(major) },

@@ -16,11 +16,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.narostudios.engine.core.NaroEngineInfo
+import com.narostudios.engine.core.EngineBrand
 import com.narostudios.launcher.AppContainer
 import com.narostudios.launcher.BuildConfig
-import com.narostudios.launcher.ui.components.SectionHeading
-import com.narostudios.launcher.ui.components.StatusBadge
+import com.narostudios.launcher.ui.components.SectionLabel
+import com.narostudios.launcher.ui.components.Tag
 import com.narostudios.launcher.ui.theme.Naro
 
 @Composable
@@ -39,12 +39,12 @@ fun AboutScreen(container: AppContainer) {
             ) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatusBadge("NARO ENGINE", Naro.Ember)
-                        StatusBadge("v${BuildConfig.VERSION_NAME}", Naro.Lichen)
+                        Tag(EngineBrand.NAME, Naro.Ember)
+                        Tag("v${BuildConfig.VERSION_NAME}", Naro.Lichen)
                     }
                     Text("NARO Launcher", style = MaterialTheme.typography.headlineMedium, color = Naro.Paper)
                     Text(
-                        text = "${NaroEngineInfo.BRAND} · ${NaroEngineInfo.VENDOR} · ${NaroEngineInfo.TAGLINE}",
+                        text = "${EngineBrand.ATTRIBUTION} · ${EngineBrand.PRODUCT_LINE}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Naro.PaperDim,
                     )
@@ -57,7 +57,7 @@ fun AboutScreen(container: AppContainer) {
             }
         }
 
-        item { SectionHeading("Device & Environment") }
+        item { SectionLabel("Device & Environment") }
 
         item {
             Surface(
@@ -70,13 +70,13 @@ fun AboutScreen(container: AppContainer) {
                     InfoRow("Device", "${Build.MANUFACTURER} ${Build.MODEL}")
                     InfoRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
                     InfoRow("Supported ABIs", Build.SUPPORTED_ABIS.joinToString(", "))
-                    InfoRow("Engine Module", "${NaroEngineInfo.NAME} (${NaroEngineInfo.VERSION})")
+                    InfoRow("Engine Module", "${EngineBrand.NAME} (${EngineBrand.VERSION})")
                     InfoRow("Data Root", container.naroEngine.paths.rootDir.absolutePath)
                 }
             }
         }
 
-        item { SectionHeading("Third-Party Open Source") }
+        item { SectionLabel("Third-Party Open Source") }
 
         item {
             Surface(

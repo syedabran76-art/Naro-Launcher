@@ -17,7 +17,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -40,8 +39,8 @@ import com.narostudios.launcher.launcher.downloads.InstallQueue
 import com.narostudios.launcher.ui.components.ButtonKind
 import com.narostudios.launcher.ui.components.EmptyState
 import com.narostudios.launcher.ui.components.NaroButton
-import com.narostudios.launcher.ui.components.SectionHeading
-import com.narostudios.launcher.ui.components.StatusBadge
+import com.narostudios.launcher.ui.components.SectionLabel
+import com.narostudios.launcher.ui.components.Tag
 import com.narostudios.launcher.ui.theme.Naro
 import kotlinx.coroutines.launch
 
@@ -88,12 +87,12 @@ fun DownloadsScreen(container: AppContainer) {
             item {
                 EmptyState(
                     title = "No downloads yet",
-                    subtitle = "Install a Minecraft version from Versions or a mod from Mods to track real-time progress here.",
+                    body = "Install a Minecraft version from Versions or a mod from Mods to track real-time progress here.",
                 )
             }
         } else {
             if (active.isNotEmpty()) {
-                item { SectionHeading("Active Downloads") }
+                item { SectionLabel("Active Downloads") }
                 items(active, key = { it.id }) { item ->
                     DownloadItemCard(
                         item = item,
@@ -102,7 +101,7 @@ fun DownloadsScreen(container: AppContainer) {
                 }
             }
             if (failed.isNotEmpty()) {
-                item { SectionHeading("Failed Downloads") }
+                item { SectionLabel("Failed Downloads") }
                 items(failed, key = { it.id }) { item ->
                     DownloadItemCard(
                         item = item,
@@ -111,7 +110,7 @@ fun DownloadsScreen(container: AppContainer) {
                 }
             }
             if (completed.isNotEmpty()) {
-                item { SectionHeading("Completed") }
+                item { SectionLabel("Completed") }
                 items(completed, key = { it.id }) { item ->
                     DownloadItemCard(
                         item = item,
@@ -130,7 +129,7 @@ private fun DownloadItemCard(
 ) {
     val isRunning = item.state == DownloadState.RUNNING || item.state == DownloadState.QUEUED
     val isFailed = item.state == DownloadState.FAILED
-    val progress = if (item.total > 0) (item.done.toFloat() / item.total.toFloat()).coerceIn(0f, 1f) else 0f
+    val progress = if (item.bytesTotal > 0) (item.bytesDone.toFloat() / item.bytesTotal.toFloat()).coerceIn(0f, 1f) else 0f
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -160,11 +159,13 @@ private fun DownloadItemCard(
                     },
                 )
                 Column(Modifier.weight(1f)) {
-                    Text(item.title, style = MaterialTheme.typography.titleMedium, color = Naro.Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(item.detail.ifBlank { item.kind }, style = MaterialTheme.typography.bodySmall, color = Naro.PaperDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(item.label, style = MaterialTheme.typography.titleMedium, color = Naro.Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    item.error?.takeIf { it.isNotBlank() }?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = Naro.Rust, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                StatusBadge(
-                    label = item.state.name,
+                Tag(
+                    text = item.state,
                     color = when (item.state) {
                         DownloadState.DONE -> Naro.Lichen
                         DownloadState.FAILED -> Naro.Rust
@@ -184,9 +185,9 @@ private fun DownloadItemCard(
                     trackColor = Naro.Line,
                     strokeCap = StrokeCap.Round,
                 )
-                if (item.total > 0) {
+                if (item.bytesTotal > 0) {
                     Text(
-                        text = "${item.done} / ${item.total} (${(progress * 100).toInt()}%)",
+                        text = "${item.bytesDone} / ${item.bytesTotal} (${(progress * 100).toInt()}%)",
                         style = MaterialTheme.typography.labelSmall,
                         color = Naro.PaperDim,
                     )

@@ -550,7 +550,7 @@ private fun PortraitTopBar(
 @Composable
 private fun TaskDrawer(
     downloads: List<DownloadEntity>,
-    onCancel: (Long) -> Unit,
+    onCancel: (String) -> Unit,
     onClear: () -> Unit,
     onClose: () -> Unit,
 ) {

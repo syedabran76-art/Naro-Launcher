@@ -36,17 +36,18 @@ import androidx.compose.ui.unit.dp
 import com.narostudios.engine.rendering.RendererBackend
 import com.narostudios.launcher.AppContainer
 import com.narostudios.launcher.ui.components.Banner
+import com.narostudios.launcher.ui.components.BannerTone
 import com.narostudios.launcher.ui.components.ButtonKind
 import com.narostudios.launcher.ui.components.NaroButton
-import com.narostudios.launcher.ui.components.SectionHeading
-import com.narostudios.launcher.ui.components.StatusBadge
+import com.narostudios.launcher.ui.components.SectionLabel
+import com.narostudios.launcher.ui.components.Tag
 import com.narostudios.launcher.ui.naroViewModel
 import com.narostudios.launcher.ui.settings.SettingsViewModel
 import com.narostudios.launcher.ui.theme.Naro
 
 @Composable
 fun RenderersScreen(container: AppContainer) {
-    val vm: SettingsViewModel = naroViewModel { SettingsViewModel(container) }
+    val vm: SettingsViewModel = naroViewModel(container) { SettingsViewModel(container) }
     val notice by vm.notice.collectAsState()
     val settings by vm.settings.collectAsState()
     val busyRenderer by vm.rendererBusy.collectAsState()
@@ -93,18 +94,21 @@ fun RenderersScreen(container: AppContainer) {
         }
 
         notice?.let { (tone, msg) ->
-            item { Banner(tone = tone, text = msg, onDismiss = vm::dismiss) }
+            item {
+                Banner(
+                    title = if (tone == BannerTone.Error) "Renderer Error" else "Renderer",
+                    body = msg,
+                    tone = tone,
+                    action = { NaroButton("Dismiss", vm::dismiss, kind = ButtonKind.Quiet) },
+                )
+            }
         }
 
-        item { SectionHeading("Available Renderers (${allRenderers.size})") }
+        item { SectionLabel("Available Renderers (${allRenderers.size})") }
 
         items(allRenderers, key = { "${it.id}-$rev" }) { choice ->
             val selected = settings.selectedRendererId == choice.id
-            val builtin = choice.builtin
-            val status = remember(choice.id, rev) {
-                builtin?.let { vm.rendererStatus(it) }
-            }
-            val installed = status?.installed ?: choice.installed
+            val builtin = choice.backend
             val isBusy = builtin != null && busyRenderer == builtin
 
             Surface(
@@ -122,35 +126,31 @@ fun RenderersScreen(container: AppContainer) {
                         Column(Modifier.weight(1f)) {
                             Text(choice.displayName, style = MaterialTheme.typography.titleLarge, color = Naro.Paper)
                             Text(
-                                text = choice.summary,
+                                text = choice.description,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Naro.PaperDim,
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            StatusBadge(
-                                label = if (installed) "INSTALLED" else "MISSING",
-                                color = if (installed) Naro.Lichen else Naro.Rust,
+                            Tag(
+                                text = choice.statusLabel.uppercase(),
+                                color = if (choice.ready) Naro.Lichen else Naro.Rust,
                             )
                             if (selected) {
-                                StatusBadge("ACTIVE", Naro.Ember)
+                                Tag("ACTIVE", Naro.Ember)
                             }
                         }
                     }
 
                     Text(
-                        text = if (status != null) {
-                            "Library: ${status.libraryName} · Source: ${status.source}"
-                        } else {
-                            "Plugin ID: ${choice.id} · GL: ${choice.glLibName}"
-                        },
+                        text = "ID: ${choice.id} · GL: ${choice.glLibName ?: "auto"} · License: ${choice.license}",
                         style = MaterialTheme.typography.labelSmall,
                         color = Naro.PaperDim,
                     )
 
                     if (isBusy && progress != null) {
                         val p = progress!!
-                        val frac = if (p.totalBytes > 0) (p.bytesDone.toFloat() / p.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+                        val frac = p.fraction ?: 0f
                         LinearProgressIndicator(
                             progress = { frac },
                             modifier = Modifier.fillMaxWidth().height(5.dp).clip(Naro.Pill),
@@ -158,7 +158,7 @@ fun RenderersScreen(container: AppContainer) {
                             trackColor = Naro.Line,
                             strokeCap = StrokeCap.Round,
                         )
-                        Text(p.phase, style = MaterialTheme.typography.labelSmall, color = Naro.Ember)
+                        Text(p.stage, style = MaterialTheme.typography.labelSmall, color = Naro.Ember)
                     }
 
                     Row(
@@ -169,18 +169,20 @@ fun RenderersScreen(container: AppContainer) {
                         NaroButton(
                             text = if (selected) "Selected" else "Select",
                             onClick = { vm.setRendererId(choice.id) },
-                            enabled = !selected && installed,
+                            enabled = !selected && choice.ready,
                             kind = if (selected) ButtonKind.Primary else ButtonKind.Quiet,
                             icon = Icons.Rounded.CheckCircle,
                         )
                         if (builtin != null) {
-                            NaroButton(
-                                text = if (installed) "Reinstall" else "Download",
-                                onClick = { vm.downloadRenderer(builtin) },
-                                enabled = busyRenderer == null,
-                                kind = if (installed) ButtonKind.Quiet else ButtonKind.Primary,
-                                icon = Icons.Rounded.Download,
-                            )
+                            if (choice.canDownload) {
+                                NaroButton(
+                                    text = if (choice.ready) "Reinstall" else "Download",
+                                    onClick = { vm.downloadRenderer(builtin) },
+                                    enabled = busyRenderer == null,
+                                    kind = if (choice.ready) ButtonKind.Quiet else ButtonKind.Primary,
+                                    icon = Icons.Rounded.Download,
+                                )
+                            }
                             NaroButton(
                                 text = "Import .so",
                                 onClick = {
