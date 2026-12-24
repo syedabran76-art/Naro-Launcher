@@ -45,6 +45,7 @@ Under LGPL-3.0, users may inspect, modify, and relink the shared native librarie
 | Apache Commons Compress | Apache | Apache-2.0 | `.tar` / `.zip` archive extraction |
 | XZ for Java (`org.tukaani:xz`) | Tukaani | Public Domain (0BSD) | `.tar.xz` decompression |
 | ByteHook (`com.bytedance:bytehook`) | `1.0.10` | MIT | Android PLT hook library used by `libexithook.so` |
+| **Zalith Launcher 2** UI patterns (`ScalingActionButton`, `TextRailItem`, `BackgroundCard`, 70/30 landscape layout) | https://github.com/ZalithLauncher/ZalithLauncher2 | GPL-3.0 | Landscape Jetpack Compose UI design, press-scale buttons, and animated navigation rail |
 
 ---
 

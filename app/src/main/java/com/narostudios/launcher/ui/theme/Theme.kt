@@ -14,58 +14,60 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * NARO Material Design 3 palette inspired by Zalith Launcher 2:
- * deep slate canvas, tonal elevated cards, smooth rounded geometry, and NARO Ember accent.
+ * NARO Material Design 3 palette aligned with Zalith Launcher 2's warm dark surface system
+ * and NARO Ember orange accent.
  */
 object Naro {
-    val Ink = Color(0xFF101318)
-    val Panel = Color(0xFF181D24)
-    val PanelHigh = Color(0xFF212832)
-    val PanelHighest = Color(0xFF2A323E)
-    val Line = Color(0xFF2E3744)
-    val Paper = Color(0xFFF2F4F8)
-    val PaperDim = Color(0xFF9EA7B3)
-    val Ember = Color(0xFFFF7A3D)
-    val EmberContainer = Color(0xFF3E2216)
-    val EmberDeep = Color(0xFFB8470F)
+    val Ink = Color(0xFF141110)
+    val Panel = Color(0xFF1F1A18)
+    val PanelHigh = Color(0xFF29221F)
+    val PanelHighest = Color(0xFF352C28)
+    val Line = Color(0xFF3F3430)
+    val Paper = Color(0xFFF6EFEA)
+    val PaperDim = Color(0xFFB5A69E)
+    val Ember = Color(0xFFFF8A5B)
+    val EmberContainer = Color(0xFF5D2D1B)
+    val EmberDeep = Color(0xFFC4502B)
     val Lichen = Color(0xFF6DD49A)
     val Amber = Color(0xFFF0BE4D)
-    val Rust = Color(0xFFF06A5A)
+    val Rust = Color(0xFFFF7262)
 
-    val Cut = RoundedCornerShape(18.dp)
-    val CutSmall = RoundedCornerShape(12.dp)
+    val Cut = RoundedCornerShape(20.dp)
+    val CutSmall = RoundedCornerShape(14.dp)
     val Pill = RoundedCornerShape(999.dp)
     val Mono = FontFamily.Monospace
 }
 
 private val scheme = darkColorScheme(
     primary = Naro.Ember,
-    onPrimary = Naro.Ink,
-    primaryContainer = Naro.EmberContainer,
-    onPrimaryContainer = Color(0xFFFFDBCC),
-    secondary = Naro.Lichen,
-    onSecondary = Naro.Ink,
-    secondaryContainer = Color(0xFF1C382B),
-    onSecondaryContainer = Color(0xFFB9F6D0),
+    onPrimary = Color(0xFF3B1204),
+    primaryContainer = Naro.EmberDeep,
+    onPrimaryContainer = Color(0xFFFFFFFF),
+    secondary = Naro.Ember,
+    onSecondary = Color(0xFF3B1204),
+    secondaryContainer = Naro.EmberContainer,
+    onSecondaryContainer = Color(0xFFFFD8C9),
+    tertiary = Naro.Lichen,
+    onTertiary = Color(0xFF062917),
     background = Naro.Ink,
     onBackground = Naro.Paper,
     surface = Naro.Panel,
     onSurface = Naro.Paper,
     surfaceVariant = Naro.PanelHigh,
     onSurfaceVariant = Naro.PaperDim,
-    surfaceContainerLow = Color(0xFF141920),
+    surfaceContainerLow = Color(0xFF191513),
     surfaceContainer = Naro.Panel,
     surfaceContainerHigh = Naro.PanelHigh,
     surfaceContainerHighest = Naro.PanelHighest,
     outline = Naro.Line,
-    outlineVariant = Color(0xFF232B36),
+    outlineVariant = Color(0xFF2E2623),
     error = Naro.Rust,
-    onError = Naro.Ink,
+    onError = Color(0xFF3C0804),
 )
 
 private val type = Typography(
     headlineMedium = TextStyle(fontWeight = FontWeight.Bold, fontSize = 24.sp, letterSpacing = (-0.3).sp, lineHeight = 30.sp),
-    titleLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = (-0.2).sp, lineHeight = 26.sp),
+    titleLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 19.sp, letterSpacing = (-0.2).sp, lineHeight = 25.sp),
     titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
     titleSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp),
     bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
@@ -76,10 +78,10 @@ private val type = Typography(
 
 private val shapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable

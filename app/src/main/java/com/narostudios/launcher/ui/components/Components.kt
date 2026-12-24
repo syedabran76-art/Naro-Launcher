@@ -2,18 +2,26 @@ package com.narostudios.launcher.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,20 +40,33 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonElevation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -65,10 +87,7 @@ fun Panel(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val border = BorderStroke(
-        width = if (accent != null) 1.dp else 0.75.dp,
-        color = accent ?: Naro.Line.copy(alpha = 0.6f),
-    )
+    val border = if (accent != null) BorderStroke(1.25.dp, accent) else BorderStroke(0.5.dp, Naro.Line.copy(alpha = 0.45f))
     if (onClick != null) {
         Surface(
             onClick = onClick,
@@ -77,7 +96,7 @@ fun Panel(
             color = containerColor,
             contentColor = Naro.Paper,
             border = border,
-            tonalElevation = 2.dp,
+            tonalElevation = 0.dp,
             content = content,
         )
     } else {
@@ -87,9 +106,167 @@ fun Panel(
             color = containerColor,
             contentColor = Naro.Paper,
             border = border,
-            tonalElevation = 2.dp,
+            tonalElevation = 0.dp,
             content = content,
         )
+    }
+}
+
+/**
+ * Zalith Launcher 2 style tactile action button with press-scale feedback.
+ */
+@Composable
+fun ScalingActionButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = Naro.CutSmall,
+    colors: ButtonColors = ButtonDefaults.buttonColors(
+        containerColor = Naro.EmberDeep,
+        contentColor = Color.White,
+        disabledContainerColor = Naro.PanelHighest,
+        disabledContentColor = Naro.PaperDim,
+    ),
+    elevation: ButtonElevation? = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp),
+    border: BorderStroke? = null,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 0.95f else 1f,
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        label = "ButtonScale",
+    )
+
+    Button(
+        onClick = onClick,
+        modifier = modifier.graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        },
+        enabled = enabled,
+        shape = shape,
+        colors = colors,
+        elevation = elevation,
+        border = border,
+        contentPadding = contentPadding,
+        interactionSource = interactionSource,
+        content = content,
+    )
+}
+
+@Composable
+fun ScalingIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    size: Dp = 40.dp,
+    containerColor: Color = Naro.PanelHigh,
+    contentColor: Color = Naro.Paper,
+    content: @Composable () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 0.92f else 1f,
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        label = "IconButtonScale",
+    )
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor,
+        interactionSource = interactionSource,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
+}
+
+/**
+ * Zalith Launcher 2 style navigation rail item with animated expanding capsule pill background.
+ */
+@Composable
+fun TextRailItem(
+    text: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badgeCount: Int = 0,
+    shape: Shape = Naro.Pill,
+) {
+    val progress by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "RailSelection",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) Naro.Ember else Naro.PaperDim,
+        animationSpec = tween(durationMillis = 200),
+        label = "RailColor",
+    )
+    val pillColor = Naro.EmberContainer
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .clickable(role = Role.Tab, onClick = onClick),
+    ) {
+        Canvas(
+            modifier = Modifier
+                .matchParentSize()
+                .alpha(progress),
+        ) {
+            val w = size.width * progress
+            val x = (size.width - w) / 2f
+            drawRoundRect(
+                color = pillColor,
+                topLeft = Offset(x, 0f),
+                size = Size(w, size.height),
+                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CompositionLocalProvider(LocalContentColor provides contentColor) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) Naro.Paper else Naro.PaperDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .clip(Naro.Pill)
+                        .background(Naro.EmberDeep)
+                        .padding(horizontal = 7.dp, vertical = 1.dp),
+                ) {
+                    Text("$badgeCount", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                }
+            }
+        }
     }
 }
 
@@ -105,17 +282,34 @@ fun NaroButton(
     icon: ImageVector? = null,
 ) {
     val (bg, fg) = when (kind) {
-        ButtonKind.Primary -> Naro.Ember to Naro.Ink
+        ButtonKind.Primary -> Naro.EmberDeep to Color.White
         ButtonKind.Quiet -> Naro.PanelHigh to Naro.Paper
         ButtonKind.Danger -> Naro.Rust.copy(alpha = 0.16f) to Naro.Rust
     }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 0.96f else 1f,
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        label = "NaroButtonScale",
+    )
     val alpha = if (enabled) 1f else 0.42f
     Row(
         modifier
-            .heightIn(min = 42.dp)
+            .heightIn(min = 40.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(Naro.CutSmall)
             .background(bg.copy(alpha = if (kind == ButtonKind.Danger) bg.alpha * alpha else alpha))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -190,8 +384,8 @@ fun Banner(title: String, body: String, tone: BannerTone = BannerTone.Info, modi
         modifier
             .fillMaxWidth()
             .clip(Naro.Cut)
-            .background(color.copy(alpha = 0.10f))
-            .border(1.dp, color.copy(alpha = 0.35f), Naro.Cut)
+            .background(color.copy(alpha = 0.12f))
+            .border(0.75.dp, color.copy(alpha = 0.35f), Naro.Cut)
             .padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -215,37 +409,26 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, actio
 
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) =
-    Text(text.uppercase(), color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall, modifier = modifier.padding(top = 14.dp, bottom = 4.dp))
-
-fun formatBytes(b: Long): String = when {
-    b >= 1L shl 30 -> "%.1f GB".format(b / (1L shl 30).toDouble())
-    b >= 1L shl 20 -> "%.1f MB".format(b / (1L shl 20).toDouble())
-    b >= 1L shl 10 -> "%.0f KB".format(b / 1024.0)
-    else -> "$b B"
-}
-
-@Composable
-fun Mono(text: String, color: Color = Naro.Paper, modifier: Modifier = Modifier) =
-    Text(text, color = color, fontFamily = Naro.Mono, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = modifier)
+    Text(text, color = Naro.Ember, style = MaterialTheme.typography.labelLarge, modifier = modifier.padding(top = 6.dp))
 
 /**
- * Renders the 8x8 Minecraft player head from a local 64x64/64x32 skin PNG,
- * or a clean Material 3 initial/person badge when no skin is imported.
+ * Renders the 8x8 Minecraft player face (+ optional hat overlay) from a local 64x64/64x32 skin PNG.
+ * Falls back to a clean initial badge when no skin file is cached.
  */
 @Composable
-fun PlayerFaceAvatar(
-    name: String?,
+fun PlayerFace(
     skinPath: String?,
-    size: Dp = 44.dp,
+    name: String?,
     modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
 ) {
-    val modified = remember(skinPath) { skinPath?.let { File(it).takeIf(File::isFile)?.lastModified() } ?: 0L }
-    val faceBitmap = remember(skinPath, modified) {
-        skinPath?.let { path ->
+    val faceBitmap = remember(skinPath) {
+        if (skinPath.isNullOrBlank()) null
+        else {
             runCatching {
-                val file = File(path)
-                if (!file.isFile) return@runCatching null
-                val src = BitmapFactory.decodeFile(file.absolutePath) ?: return@runCatching null
+                val f = File(skinPath)
+                if (!f.isFile) return@runCatching null
+                val src = BitmapFactory.decodeFile(f.absolutePath) ?: return@runCatching null
                 if (src.width >= 64 && src.height >= 32) {
                     val out = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
                     for (y in 0 until 8) {
@@ -271,7 +454,7 @@ fun PlayerFaceAvatar(
             .size(size)
             .clip(RoundedCornerShape(12.dp))
             .background(Naro.PanelHigh)
-            .border(1.dp, Naro.Line, RoundedCornerShape(12.dp)),
+            .border(0.75.dp, Naro.Line, RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center,
     ) {
         if (faceBitmap != null) {
@@ -298,7 +481,7 @@ fun PlayerFaceAvatar(
 data class RailTab<T>(val id: T, val label: String, val icon: ImageVector)
 
 /**
- * Zalith-style split Navigation Rail (left vertical rail in landscape, top scrollable pills in portrait).
+ * Zalith Launcher 2 style split Navigation Rail using animated TextRailItem pills.
  */
 @Composable
 fun <T> ZalithRailScaffold(
@@ -314,46 +497,26 @@ fun <T> ZalithRailScaffold(
             Row(Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
-                        .width(188.dp)
+                        .width(196.dp)
                         .fillMaxHeight()
-                        .padding(start = 12.dp, top = 8.dp, bottom = 12.dp, end = 6.dp)
+                        .padding(start = 12.dp, top = 10.dp, bottom = 12.dp, end = 6.dp)
                         .clip(Naro.Cut)
                         .background(Naro.Panel)
-                        .border(0.75.dp, Naro.Line.copy(alpha = 0.6f), Naro.Cut)
                         .verticalScroll(rememberScrollState())
-                        .padding(8.dp),
+                        .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     tabs.forEach { tab ->
-                        val active = tab.id == selected
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(Naro.CutSmall)
-                                .background(if (active) Naro.EmberContainer else Color.Transparent)
-                                .clickable(role = Role.Tab) { onSelect(tab.id) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                tab.icon,
-                                contentDescription = tab.label,
-                                tint = if (active) Naro.Ember else Naro.PaperDim,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                tab.label,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (active) Naro.Paper else Naro.PaperDim,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        TextRailItem(
+                            text = tab.label,
+                            icon = tab.icon,
+                            selected = tab.id == selected,
+                            onClick = { onSelect(tab.id) },
+                        )
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    content(PaddingValues(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 16.dp))
+                    content(PaddingValues(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 16.dp))
                 }
             }
         } else {
@@ -371,7 +534,6 @@ fun <T> ZalithRailScaffold(
                             modifier = Modifier
                                 .clip(Naro.Pill)
                                 .background(if (active) Naro.EmberContainer else Naro.Panel)
-                                .border(0.75.dp, if (active) Naro.Ember.copy(alpha = 0.6f) else Naro.Line, Naro.Pill)
                                 .clickable(role = Role.Tab) { onSelect(tab.id) }
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,

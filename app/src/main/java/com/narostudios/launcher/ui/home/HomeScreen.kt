@@ -533,7 +533,7 @@ private fun ActionMenu(
 
             if (!compact) Spacer(Modifier.weight(1f, fill = true))
 
-            // 3. Big Launch Button
+            // 3. Big Zalith-style Launch Button
             val canLaunch = ui.instance != null && ui.account != null && ui.launch !is LaunchState.Preparing
             val buttonLabel = when {
                 ui.launch is LaunchState.Preparing -> "Preparing…"
@@ -541,8 +541,7 @@ private fun ActionMenu(
                 ui.instance == null -> "Install Version First"
                 else -> "Launch Game"
             }
-            NaroButton(
-                text = buttonLabel,
+            com.narostudios.launcher.ui.components.ScalingActionButton(
                 onClick = {
                     when {
                         ui.account == null -> onGoProfiles()
@@ -552,15 +551,21 @@ private fun ActionMenu(
                 },
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 enabled = ui.launch !is LaunchState.Preparing,
-                kind = if (canLaunch) ButtonKind.Primary else ButtonKind.Quiet,
-                icon = Icons.Rounded.PlayArrow,
-            )
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = if (canLaunch) Naro.EmberDeep else Naro.PanelHigh,
+                    contentColor = if (canLaunch) androidx.compose.ui.graphics.Color.White else Naro.Paper,
+                ),
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(buttonLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
 
 private fun blockedTitle(r: BlockReason) = when (r) {
-    BlockReason.NO_NATIVE_BACKEND -> "NARO ENGINE bridge missing"
+    BlockReason.NO_NATIVE_BACKEND -> "Pojav/Amethyst native bridge missing"
     BlockReason.MISSING_GL_TRANSLATION -> "Renderer library missing"
     BlockReason.MISSING_LWJGL_ANDROID -> "Android LWJGL3 missing"
     BlockReason.NO_JAVA_RUNTIME -> "Java runtime needed"

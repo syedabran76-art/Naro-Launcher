@@ -82,6 +82,8 @@ import com.narostudios.launcher.ui.about.AboutScreen
 import com.narostudios.launcher.ui.components.ButtonKind
 import com.narostudios.launcher.ui.components.EmptyState
 import com.narostudios.launcher.ui.components.NaroButton
+import com.narostudios.launcher.ui.components.ScalingIconButton
+import com.narostudios.launcher.ui.components.TextRailItem
 import com.narostudios.launcher.ui.customize.CustomizeScreen
 import com.narostudios.launcher.ui.diag.DiagnosticsScreen
 import com.narostudios.launcher.ui.diag.SessionScreen
@@ -368,9 +370,13 @@ private fun NaroSidebar(
     onToggleTasks: () -> Unit,
 ) {
     Surface(
-        modifier = Modifier.width(214.dp).fillMaxHeight(),
+        modifier = Modifier
+            .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp)
+            .width(218.dp)
+            .fillMaxHeight(),
+        shape = Naro.Cut,
         color = Naro.Panel,
-        border = BorderStroke(1.dp, Naro.Line),
+        border = BorderStroke(0.5.dp, Naro.Line.copy(alpha = 0.5f)),
     ) {
         Column(Modifier.fillMaxSize()) {
             // Branding header
@@ -383,18 +389,18 @@ private fun NaroSidebar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(30.dp)
                         .clip(Naro.CutSmall)
-                        .background(Naro.Ember),
+                        .background(Naro.EmberDeep),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("N", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = Naro.Ink)
+                    Text("N", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = Color.White)
                 }
                 Column(Modifier.weight(1f)) {
                     Text("NARO", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Naro.Paper)
                     Text("LAUNCHER", style = MaterialTheme.typography.labelSmall, color = Naro.Ember)
                 }
-                IconButton(onClick = onToggleTasks, modifier = Modifier.size(32.dp)) {
+                ScalingIconButton(onClick = onToggleTasks, size = 34.dp, containerColor = Naro.PanelHigh) {
                     if (taskRunning) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
@@ -412,64 +418,33 @@ private fun NaroSidebar(
                 }
             }
 
-            HorizontalDivider(color = Naro.Line)
+            HorizontalDivider(color = Naro.Line.copy(alpha = 0.45f))
 
-            // Scrollable navigation list so all 11 items fit on any phone height
+            // Scrollable Zalith-style TextRailItem navigation list
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(Dest.entries) { d ->
-                    val selected = d == currentDest
-                    val bg = if (selected) Naro.EmberContainer else Color.Transparent
-                    val fg = if (selected) Naro.Ember else Naro.Paper
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(Naro.CutSmall)
-                            .background(bg)
-                            .border(
-                                width = if (selected) 0.75.dp else 0.dp,
-                                color = if (selected) Naro.Ember.copy(alpha = 0.45f) else Color.Transparent,
-                                shape = Naro.CutSmall,
-                            )
-                            .clickable { onSelect(d) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(d.icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-                        Text(
-                            text = d.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = fg,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (d == Dest.DOWNLOADS && activeDownloadsCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(Naro.Pill)
-                                    .background(Naro.Ember)
-                                    .padding(horizontal = 6.dp, vertical = 1.dp),
-                            ) {
-                                Text("$activeDownloadsCount", style = MaterialTheme.typography.labelSmall, color = Naro.Ink)
-                            }
-                        }
-                    }
+                    TextRailItem(
+                        text = d.label,
+                        icon = d.icon,
+                        selected = d == currentDest,
+                        badgeCount = if (d == Dest.DOWNLOADS) activeDownloadsCount else 0,
+                        onClick = { onSelect(d) },
+                    )
                 }
             }
 
-            HorizontalDivider(color = Naro.Line)
+            HorizontalDivider(color = Naro.Line.copy(alpha = 0.45f))
 
             // Bottom secondary telemetry strip
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Naro.Ink.copy(alpha = 0.55f))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .background(Naro.PanelHigh.copy(alpha = 0.45f))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
