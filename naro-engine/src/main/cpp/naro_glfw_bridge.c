@@ -14,6 +14,16 @@ static double g_cursor_x = 0.0;
 static double g_cursor_y = 0.0;
 static long g_showing_window = 0L;
 
+/* Cached HotSpot JVM references to update GLFW window size and key/mouse state buffers */
+static JavaVM* g_hotspot_vm = NULL;
+static jclass g_glfw_cls = NULL;
+static jmethodID g_mid_change_monitor_size = NULL;
+static jmethodID g_mid_window_size_changed = NULL;
+static uint8_t* g_key_down_buf = NULL;
+static jlong g_key_down_cap = 0;
+static uint8_t* g_mouse_down_buf = NULL;
+static jlong g_mouse_down_cap = 0;
+
 /* Native callback function pointers registered by LWJGL3 */
 typedef void (*GlfwKeyFun)(long window, int key, int scancode, int action, int mods);
 typedef void (*GlfwCharFun)(long window, unsigned int codepoint);
@@ -35,10 +45,39 @@ static uint8_t g_gamepad_buttons[15] = {0};
 static float g_gamepad_axes[6] = {0.0f};
 static char* g_clipboard_text = NULL;
 
+static void notify_glfw_size(int32_t w, int32_t h, long win_handle) {
+    if (w <= 0 || h <= 0) return;
+    JavaVM* vm = g_hotspot_vm;
+    jclass cls = g_glfw_cls;
+    jmethodID mid_mon = g_mid_change_monitor_size;
+    jmethodID mid_win = g_mid_window_size_changed;
+    if (!vm || !cls || !mid_mon) return;
+
+    JNIEnv* env = NULL;
+    int attached = 0;
+    if ((*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_6) != JNI_OK) {
+        if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) return;
+        attached = 1;
+    }
+    (*env)->CallStaticVoidMethod(env, cls, mid_mon, (jint)w, (jint)h);
+    if (win_handle != 0L && mid_win) {
+        (*env)->CallStaticVoidMethod(env, cls, mid_win, (jlong)win_handle);
+    }
+    if (attached) {
+        (*vm)->DetachCurrentThread(vm);
+    }
+}
+
 /* ---- C Function-Pointer ABI used by Android LWJGL3 org.lwjgl.glfw.GLFW$Functions ---- */
 
 int pojavInit(void) {
-    return naro_egl_init();
+    int ok = naro_egl_init();
+    int32_t w = 0, h = 0;
+    naro_get_window_size(&w, &h);
+    if (w > 0 && h > 0) {
+        notify_glfw_size(w, h, 0L);
+    }
+    return ok;
 }
 
 void* pojavCreateContext(void* share) {
@@ -91,6 +130,13 @@ void pojavPumpEvents(void* window_ptr) {
                 int key = ev.i1;
                 int pressed = ev.i2 & 1;
                 int mods = ev.i2 >> 1;
+                if (g_key_down_buf) {
+                    int idx = key - 31;
+                    if (idx < 0) idx = 0;
+                    if ((jlong)idx < g_key_down_cap) {
+                        g_key_down_buf[idx] = pressed ? 1 : 0;
+                    }
+                }
                 if (g_key_cb) g_key_cb(win, key, 0, pressed ? 1 : 0, mods);
                 break;
             }
@@ -119,11 +165,20 @@ void pojavPumpEvents(void* window_ptr) {
                 break;
             }
             case NARO_EVENT_MOUSE_BUTTON: {
-                if (g_mouse_cb) g_mouse_cb(win, ev.i1, ev.i2 ? 1 : 0, 0);
+                int btn = ev.i1;
+                int pressed = ev.i2 ? 1 : 0;
+                if (g_mouse_down_buf && btn >= 0 && (jlong)btn < g_mouse_down_cap) {
+                    g_mouse_down_buf[btn] = pressed ? 1 : 0;
+                }
+                if (g_mouse_cb) g_mouse_cb(win, btn, pressed, 0);
                 break;
             }
             case NARO_EVENT_SCROLL: {
                 if (g_scroll_cb) g_scroll_cb(win, (double)ev.f1, (double)ev.f2);
+                break;
+            }
+            case NARO_EVENT_WINDOW_SIZE: {
+                notify_glfw_size(ev.i1, ev.i2, win);
                 break;
             }
             default:
@@ -136,9 +191,41 @@ void pojavPumpEvents(void* window_ptr) {
 
 JNIEXPORT void JNICALL
 Java_org_lwjgl_glfw_GLFW_nativeInitializeGLFWNativeBridge(JNIEnv* env, jclass cls) {
-    (void)env;
-    (void)cls;
-    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "NARO GLFW native bridge initialized");
+    pthread_mutex_lock(&g_glfw_lock);
+    (*env)->GetJavaVM(env, &g_hotspot_vm);
+    if (g_glfw_cls) {
+        (*env)->DeleteGlobalRef(env, g_glfw_cls);
+    }
+    g_glfw_cls = (jclass)(*env)->NewGlobalRef(env, cls);
+    g_mid_change_monitor_size = (*env)->GetStaticMethodID(env, cls, "internalChangeMonitorSize", "(II)V");
+    g_mid_window_size_changed = (*env)->GetStaticMethodID(env, cls, "internalWindowSizeChanged", "(J)V");
+
+    jfieldID fid_keys = (*env)->GetStaticFieldID(env, cls, "keyDownBuffer", "Ljava/nio/ByteBuffer;");
+    if (fid_keys) {
+        jobject buf = (*env)->GetStaticObjectField(env, cls, fid_keys);
+        if (buf) {
+            g_key_down_buf = (uint8_t*)(*env)->GetDirectBufferAddress(env, buf);
+            g_key_down_cap = (*env)->GetDirectBufferCapacity(env, buf);
+            (*env)->DeleteLocalRef(env, buf);
+        }
+    }
+    jfieldID fid_mouse = (*env)->GetStaticFieldID(env, cls, "mouseDownBuffer", "Ljava/nio/ByteBuffer;");
+    if (fid_mouse) {
+        jobject buf = (*env)->GetStaticObjectField(env, cls, fid_mouse);
+        if (buf) {
+            g_mouse_down_buf = (uint8_t*)(*env)->GetDirectBufferAddress(env, buf);
+            g_mouse_down_cap = (*env)->GetDirectBufferCapacity(env, buf);
+            (*env)->DeleteLocalRef(env, buf);
+        }
+    }
+    pthread_mutex_unlock(&g_glfw_lock);
+
+    int32_t w = 0, h = 0;
+    naro_get_window_size(&w, &h);
+    if (w > 0 && h > 0) {
+        notify_glfw_size(w, h, 0L);
+    }
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "NARO GLFW native bridge initialized (window %dx%d)", w, h);
 }
 
 JNIEXPORT jlong JNICALL

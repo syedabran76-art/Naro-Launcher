@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -269,12 +270,21 @@ Java_com_narostudios_engine_launch_NativeBridge_nativeLaunchJvm(
         (*env)->DeleteLocalRef(env, s);
     }
 
+    // Reset Android ART signal handlers so HotSpot can install its own SIGSEGV/safepoint handlers cleanly
+    struct sigaction clean_sa;
+    memset(&clean_sa, 0, sizeof(struct sigaction));
+    for (int sigid = SIGHUP; sigid < NSIG; sigid++) {
+        clean_sa.sa_handler = (sigid == SIGSEGV) ? SIG_IGN : SIG_DFL;
+        sigaction(sigid, &clean_sa, NULL);
+    }
+
+    const char* prog = (argc > 0 && argv[0]) ? argv[0] : "java";
     int rc = jli_launch(
         (int)argc, argv,
         0, NULL,
         0, NULL,
-        "", "", "java", "openjdk",
-        JNI_FALSE, JNI_FALSE, JNI_FALSE, 0
+        "1.8.0-internal", "1.8", prog, prog,
+        JNI_FALSE, JNI_TRUE, JNI_FALSE, 0
     );
 
     for (jsize i = 0; i < argc; i++) {

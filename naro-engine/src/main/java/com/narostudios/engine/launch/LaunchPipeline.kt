@@ -248,6 +248,9 @@ class LaunchPipeline(
             var alHandle = 0L
             try {
                 listener.onStep(LaunchPipelineStep.START_PROCESS)
+                if (plan.renderer == com.narostudios.engine.rendering.RendererBackend.MOBILEGLUES) {
+                    File(gameDir, "mobileglues").mkdirs()
+                }
                 nb.nativeChdir(gameDir.absolutePath)
 
                 glHandle = nb.nativeDlopen(glLib.absolutePath)
