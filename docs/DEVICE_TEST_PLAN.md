@@ -14,7 +14,7 @@
    - Under **Renderer backend (ARM64)**, tap **Download** on **MobileGlues (Recommended)** (`2.0.1.1`, ~11.5 MB) and ensure it is **selected**.
    - Under **Android LWJGL 3.3.3 bundle**, tap **Download** to install and SHA-256-verify all 8 LWJGL 3.3.3 JARs + all ARM64 `.so` libraries (`liblwjgl.so`, `liblwjgl_opengl.so`, `liblwjgl_stb.so`, `liblwjgl_tinyfd.so`, `libfreetype.so`, `libopenal.so`, etc.).
 4. Confirm **Tune > About > Native runtime audit** reports all green:
-   - `libnaroengine.so`: ARM64 ready
+   - `libpojavexec.so` + `libexithook.so`: ARM64 ready
    - `Renderer lib`: `libmobileglues.so`
    - `Android LWJGL3 JARs`: 8 installed
    - `LWJGL3 ARM64 native`: ARM64 ready

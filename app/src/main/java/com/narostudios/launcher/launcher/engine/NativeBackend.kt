@@ -12,7 +12,7 @@ sealed interface BackendStatus {
 }
 
 /**
- * Probes NARO ENGINE's native bridge (`libnaroengine.so`), selected Android ARM64 OpenGL renderer,
+ * Probes the Pojav/Amethyst native bridge (`libpojavexec.so`, `libexithook.so`), selected Android ARM64 OpenGL renderer,
  * and Android-adapted LWJGL3 (both Java JARs and ARM64 native `.so` libraries).
  */
 object NaroEngineBackend {

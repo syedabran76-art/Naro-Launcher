@@ -9,7 +9,7 @@ An original Android launcher for Minecraft: Java Edition, powered by **NARO ENGI
 ## What is implemented
 | Area | Implementation |
 |---|---|
-| Engine (`:naro-engine`) | Independent Kotlin + C11 JNI engine (`libnaroengine.so`): `JLI_Launch` JVM startup, `ANativeWindow` surface bridge, thread-safe input queue, ELF64 ARM64 verification. |
+| Engine (`:naro-engine`) | PojavLauncher / Amethyst-Android (`LGPL-3.0`) native JNI execution (`libpojavexec.so`, `libexithook.so`, `VMLauncher`, `JREUtils`, `CallbackBridge`, `ByteHook`), `android_update_LD_LIBRARY_PATH`, ELF64 ARM64 verification. |
 | Versions | Mojang v2 manifest (cached for offline), version JSON with `inheritsFrom`, libraries, asset index and objects. Parallel downloads with HTTP `Range` resumption, SHA-1/SHA-512 verification, atomic `.part` renames. |
 | Loaders | Fabric and Quilt profiles from their meta APIs. Forge/NeoForge require on-device installer execution. |
 | Profiles & Auth | Offline profiles with vanilla-compatible UUIDv3. Microsoft OAuth2 device-code -> Xbox Live -> XSTS -> Minecraft Services (needs `NARO_MS_CLIENT_ID`). Tokens encrypted with Android Keystore. |

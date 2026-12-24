@@ -24,7 +24,7 @@ Caveat: those tests ran in a *harness*, with hand-written stubs for `org.junit` 
 - Instrumented/UI tests: none written (no emulator available). Lint was not run.
 
 ## Hard blockers (cannot be completed without external input)
-1. **Native engine**: `:naro-engine` C11 bridge (`libnaroengine.so`) compiles cleanly for `arm64-v8a`. Real Minecraft gameplay still requires external Android ARM64 GL-to-GLES translation (`libgl4es.so`/`libmobileglues.so`) and Android-adapted LWJGL3 JARs. See `ENGINE.md`.
+1. **Native engine**: `:naro-engine` Pojav/Amethyst native bridge (`libpojavexec.so`, `libexithook.so`) compiles cleanly for `arm64-v8a`. Real Minecraft gameplay uses on-device MobileGlues (`libmobileglues.so`) / GL4ES / ANGLE and Android-adapted LWJGL3 JARs. See `ENGINE.md`.
 2. **Java runtimes**: Java 8, 17, and 21 (`arm64-v8a`, `AngelAuraMC/angelauramc-openjdk-build`, GPL-2.0+CE) are downloaded on user request with SHA-256 verification or imported manually as `.tar.xz`/`.zip` in Tune > Java runtimes (see `RUNTIME.md`).
 3. **Microsoft sign-in**: needs your Entra app registration; see `MICROSOFT_AUTH.md`.
 4. **Forge/NeoForge**: need their installers executed on an on-device JRE; not implemented, shown as unavailable.

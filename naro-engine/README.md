@@ -25,9 +25,9 @@ NARO ENGINE is an original, independently developed Minecraft: Java Edition laun
 | `profiles/` | `ProfileManager`, `OfflineUuid` |
 | `mods/` | `ModrinthService` (search, version/loader filtering, dependency resolution, SHA-512 verification) |
 
-## Native Layer (`src/main/cpp/`)
+## Native Layer (`src/main/jni_pojav/`)
 
-`libnaroengine.so` (C11, NDK/CMake):
+Built via NDK/CMake (`arm64-v8a`) with ByteHook 1.0.10: `libpojavexec.so`, `libexithook.so`, `libglxshim.so`, `libpojavexec_awt.so`, `libawt_xawt.so` (`LGPL-3.0`):
 - `naro_surface_bridge.c`: `ANativeWindow` lifecycle & resize notifications
 - `naro_input_bridge.c`: Thread-safe input event ring buffer (keys, chars, pointer, look delta, mouse, scroll)
 - `naro_jre_bridge.c`: `dlopen("libjli.so")` + `JLI_Launch` JVM startup, `setenv`, `chdir`, `pipe`/`dup2` stdio capture

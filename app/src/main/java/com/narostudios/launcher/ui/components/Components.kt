@@ -411,6 +411,25 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, actio
 fun SectionLabel(text: String, modifier: Modifier = Modifier) =
     Text(text, color = Naro.Ember, style = MaterialTheme.typography.labelLarge, modifier = modifier.padding(top = 6.dp))
 
+@Composable
+fun Mono(text: String, color: Color = Naro.PaperDim, modifier: Modifier = Modifier) =
+    Text(text, color = color, fontFamily = Naro.Mono, style = MaterialTheme.typography.bodySmall, modifier = modifier)
+
+fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024L * 1024L -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
+    bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> "%.0f KB".format(bytes / 1024.0)
+    else -> "$bytes B"
+}
+
+@Composable
+fun PlayerFaceAvatar(
+    skinPath: String?,
+    name: String?,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+) = PlayerFace(skinPath = skinPath, name = name, modifier = modifier, size = size)
+
 /**
  * Renders the 8x8 Minecraft player face (+ optional hat overlay) from a local 64x64/64x32 skin PNG.
  * Falls back to a clean initial badge when no skin file is cached.

@@ -6,7 +6,7 @@
 
 | Symptom | Likely meaning |
 |---|---|
-| Blocked: "Native engine libraries are missing" | The APK lacks `libnaroengine.so` or `runtimes/` lacks GL-to-GLES translation (`libgl4es.so`/`libmobileglues.so`) or Android-adapted LWJGL3 JARs. |
+| Blocked: "Native engine libraries are missing" | The APK lacks `libpojavexec.so` / `libexithook.so` or `runtimes/` lacks GL-to-GLES translation (`libmobileglues.so`/`libgl4es.so`) or Android-adapted LWJGL3 JARs. |
 | Blocked: "Minecraft requires Java N" | Download the verified ARM64 runtime (8, 17, or 21) or import a `.tar.xz`/`.zip` archive in Tune > Java runtimes (ARM64). |
 | Stops at *Checking Minecraft files* | Version files missing/corrupt: Versions > Repair (or Verify for checksums). |
 | Stops at *Initializing NARO ENGINE* | Native bridge failed to load: see the `UnsatisfiedLinkError` in the session log. |
