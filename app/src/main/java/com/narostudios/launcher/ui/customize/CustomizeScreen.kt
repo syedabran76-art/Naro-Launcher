@@ -48,7 +48,14 @@ import com.narostudios.launcher.ui.components.Panel
 import com.narostudios.launcher.ui.components.ProgressStrip
 import com.narostudios.launcher.ui.components.ScreenHeader
 import com.narostudios.launcher.ui.components.SectionLabel
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Person
+import com.narostudios.launcher.ui.components.PlayerFaceAvatar
+import com.narostudios.launcher.ui.components.RailTab
 import com.narostudios.launcher.ui.components.Tag
+import com.narostudios.launcher.ui.components.ZalithRailScaffold
 import com.narostudios.launcher.ui.naroViewModel
 import com.narostudios.launcher.ui.theme.Naro
 import com.narostudios.launcher.ui.userMessage
@@ -152,7 +159,11 @@ class CustomizeViewModel(private val c: AppContainer) : ViewModel() {
 private val renaming = androidx.compose.runtime.mutableStateOf<AccountEntity?>(null)
 private val removing = androidx.compose.runtime.mutableStateOf<AccountEntity?>(null)
 
-private enum class Tab(val label: String) { PROFILES("Profiles"), SKINS("Skin"), CAPES("Capes") }
+private enum class Tab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    PROFILES("Accounts", Icons.Rounded.Person),
+    SKINS("Skins", Icons.Rounded.Face),
+    CAPES("Capes", Icons.Rounded.Checkroom),
+}
 
 @Composable
 fun CustomizeScreen(container: AppContainer) {
@@ -160,21 +171,31 @@ fun CustomizeScreen(container: AppContainer) {
     val ui by vm.ui.collectAsState()
     val notice by vm.notice.collectAsState()
     var tab by rememberSaveable { mutableStateOf(Tab.PROFILES) }
+    val tabs = Tab.entries.map { RailTab(it, it.label, it.icon) }
 
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Identity", "Style") }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Tab.entries.forEach { t -> NaroButton(t.label, { tab = t }, kind = if (t == tab) ButtonKind.Primary else ButtonKind.Quiet) }
+    ZalithRailScaffold(tabs = tabs, selected = tab, onSelect = { tab = it }) { pad ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { ScreenHeader("Identity & Wardrobe", tab.label) }
+            notice?.let { (tone, msg) ->
+                item {
+                    Banner(
+                        when (tone) {
+                            BannerTone.Error -> "Something went wrong"
+                            BannerTone.Warning -> "Can't do that yet"
+                            else -> "Done"
+                        },
+                        msg,
+                        tone,
+                    ) { NaroButton("OK", vm::dismiss, kind = ButtonKind.Quiet) }
+                }
             }
+            when (tab) {
+                Tab.PROFILES -> profilesTab(vm, ui)
+                Tab.SKINS -> skinTab(vm, ui)
+                Tab.CAPES -> capesTab(vm, ui)
+            }
+            item { Spacer(Modifier.height(16.dp)) }
         }
-        notice?.let { (tone, msg) -> item { Banner(when (tone) { BannerTone.Error -> "Something went wrong"; BannerTone.Warning -> "Can't do that yet"; else -> "Done" }, msg, tone) { NaroButton("OK", vm::dismiss, kind = ButtonKind.Quiet) } } }
-        when (tab) {
-            Tab.PROFILES -> profilesTab(vm, ui)
-            Tab.SKINS -> skinTab(vm, ui)
-            Tab.CAPES -> capesTab(vm, ui)
-        }
-        item { Spacer(Modifier.height(24.dp)) }
     }
     removing.value?.let { a ->
         androidx.compose.material3.AlertDialog(
@@ -209,13 +230,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.profilesTab(vm: Custo
     if (ui.accounts.isEmpty()) item { EmptyState("No profiles", "Create an offline profile to start playing.") }
     items(ui.accounts, key = { it.uuid }) { a ->
         Panel(Modifier.fillMaxWidth(), accent = if (a.uuid == ui.selected?.uuid) Naro.Ember.copy(alpha = 0.6f) else null, onClick = { vm.select(a.uuid) }) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PlayerFaceAvatar(name = a.name, skinPath = a.skinPath, size = 40.dp)
                 Column(Modifier.weight(1f)) {
                     Text(a.name, color = Naro.Paper, style = MaterialTheme.typography.titleMedium)
                     Mono(a.uuid.take(8) + "…", Naro.PaperDim)
                 }
                 Tag(a.type, if (a.type == "microsoft") Naro.Lichen else Naro.PaperDim)
-                if (a.uuid == ui.selected?.uuid) Tag("default", Naro.Ember)
+                if (a.uuid == ui.selected?.uuid) Tag("Active", Naro.Ember)
                 if (a.type == "offline") NaroButton("Rename", { renaming.value = a }, kind = ButtonKind.Quiet)
                 NaroButton("Remove", { removing.value = a }, kind = ButtonKind.Danger)
             }

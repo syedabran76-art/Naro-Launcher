@@ -43,7 +43,15 @@ import com.narostudios.launcher.ui.components.Panel
 import com.narostudios.launcher.ui.components.ProgressStrip
 import com.narostudios.launcher.ui.components.ScreenHeader
 import com.narostudios.launcher.ui.components.SectionLabel
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.narostudios.launcher.ui.components.RailTab
 import com.narostudios.launcher.ui.components.Tag
+import com.narostudios.launcher.ui.components.ZalithRailScaffold
 import com.narostudios.launcher.ui.naroViewModel
 import com.narostudios.launcher.ui.theme.Naro
 import com.narostudios.launcher.ui.userMessage
@@ -116,6 +124,8 @@ class ModsViewModel(private val c: AppContainer) : ViewModel() {
     fun dismissNotice() { notice.value = null }
 }
 
+private enum class ModsSection { INSTALLED, BROWSE }
+
 @Composable
 fun ModsScreen(container: AppContainer) {
     val vm = naroViewModel(container) { ModsViewModel(it) }
@@ -126,77 +136,97 @@ fun ModsScreen(container: AppContainer) {
     val working by vm.working.collectAsState()
     val notice by vm.notice.collectAsState()
     val installedIds = installed.map { it.projectId }.toSet()
+    var section by rememberSaveable { mutableStateOf(ModsSection.BROWSE) }
 
     LaunchedEffect(target?.version?.id) { if (target != null && target?.version?.loader != "vanilla" && search is SearchUi.Idle) vm.runSearch() }
 
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Modrinth", "Mods") }
-        val t = target
-        if (t == null) { item { EmptyState("No instance", "Install a Minecraft version first. Mods are installed per instance.") }; return@LazyColumn }
+    val tabs = listOf(
+        RailTab(ModsSection.BROWSE, "Modrinth Browse", Icons.Rounded.Search),
+        RailTab(ModsSection.INSTALLED, "Installed (${installed.size})", Icons.Rounded.Extension),
+    )
 
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(t.instance.name, color = Naro.Paper, style = MaterialTheme.typography.titleMedium)
-                Tag(t.version.baseVersion); Tag(t.version.loader, Naro.Lichen)
+    ZalithRailScaffold(tabs = tabs, selected = section, onSelect = { section = it }) { pad ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { ScreenHeader("Modrinth", if (section == ModsSection.BROWSE) "Download Mods" else "Installed Mods") }
+            val t = target
+            if (t == null) {
+                item { EmptyState("No instance", "Install a Minecraft version first. Mods are installed per instance.") }
+                return@LazyColumn
             }
-        }
-        notice?.let { (tone, msg) -> item { Banner(if (tone == BannerTone.Error) "Couldn't finish" else "Done", msg, tone) { NaroButton("OK", vm::dismissNotice, kind = ButtonKind.Quiet) } } }
 
-        if (t.version.loader == "vanilla") {
-            item { Banner("Vanilla can't load mods", "Install Fabric or Quilt for ${t.version.baseVersion} from the Versions tab, then come back.", BannerTone.Warning) }
-            return@LazyColumn
-        }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(t.instance.name, color = Naro.Paper, style = MaterialTheme.typography.titleMedium)
+                    Tag(t.version.baseVersion)
+                    Tag(t.version.loader, Naro.Lichen)
+                }
+            }
+            notice?.let { (tone, msg) -> item { Banner(if (tone == BannerTone.Error) "Couldn't finish" else "Done", msg, tone) { NaroButton("OK", vm::dismissNotice, kind = ButtonKind.Quiet) } } }
 
-        if (installed.isNotEmpty()) {
-            item { SectionLabel("Installed · ${installed.size}") }
-            items(installed, key = { "m:" + it.projectId }) { m ->
-                Panel(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text(m.title, color = Naro.Paper, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (m.isDependency) Text("dependency", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+            if (t.version.loader == "vanilla") {
+                item { Banner("Vanilla can't load mods", "Install Fabric or Quilt for ${t.version.baseVersion} from the Versions tab, then come back.", BannerTone.Warning) }
+                return@LazyColumn
+            }
+
+            if (section == ModsSection.INSTALLED) {
+                if (installed.isEmpty()) {
+                    item {
+                        EmptyState("No mods installed", "Browse Modrinth to install mods for ${t.instance.name}.") {
+                            NaroButton("Browse Modrinth", { section = ModsSection.BROWSE })
                         }
-                        Switch(m.enabled, { vm.toggle(m, it) })
-                        NaroButton("Remove", { vm.remove(m) }, kind = ButtonKind.Danger)
+                    }
+                } else {
+                    items(installed, key = { "m:" + it.projectId }) { m ->
+                        Panel(Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(m.title, color = Naro.Paper, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (m.isDependency) Text("dependency", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+                                }
+                                Switch(m.enabled, { vm.toggle(m, it) })
+                                NaroButton("Remove", { vm.remove(m) }, kind = ButtonKind.Danger)
+                            }
+                        }
+                    }
+                    item { NaroButton("Check for updates", vm::checkUpdates, kind = ButtonKind.Quiet) }
+                }
+            } else {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(query, { vm.query.value = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Search Modrinth mods") })
+                        NaroButton("Search", vm::runSearch)
+                    }
+                }
+                when (val s = search) {
+                    SearchUi.Idle -> Unit
+                    SearchUi.Loading -> item { ProgressStrip(null) }
+                    is SearchUi.Error -> item { Banner("Search failed", s.message, BannerTone.Error) { NaroButton("Retry", vm::runSearch, kind = ButtonKind.Quiet) } }
+                    is SearchUi.Results -> {
+                        if (s.hits.isEmpty()) item { EmptyState("Nothing found", "No mods match for ${t.version.baseVersion} on ${t.version.loader}.") }
+                        items(s.hits, key = { it.projectId }) { h ->
+                            Panel(Modifier.fillMaxWidth()) {
+                                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Box(Modifier.size(48.dp).clip(Naro.CutSmall)) {
+                                        AsyncImage(h.iconUrl, h.title, Modifier.size(48.dp), contentScale = ContentScale.Crop)
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(h.title, color = Naro.Paper, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(h.description, color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text("${h.author} · ${compact(h.downloads)} downloads", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    when {
+                                        h.projectId in installedIds -> Tag("Installed", Naro.Lichen)
+                                        h.projectId in working -> Tag("Working", Naro.Ember)
+                                        else -> NaroButton("Get", { vm.install(h.projectId) }, kind = ButtonKind.Primary)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
-            item { NaroButton("Check for updates", vm::checkUpdates, kind = ButtonKind.Quiet) }
+            item { Spacer(Modifier.height(16.dp)) }
         }
-
-        item { SectionLabel("Browse") }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(query, { vm.query.value = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Search mods") })
-                NaroButton("Go", vm::runSearch)
-            }
-        }
-        when (val s = search) {
-            SearchUi.Idle -> Unit
-            SearchUi.Loading -> item { ProgressStrip(null) }
-            is SearchUi.Error -> item { Banner("Search failed", s.message, BannerTone.Error) { NaroButton("Retry", vm::runSearch, kind = ButtonKind.Quiet) } }
-            is SearchUi.Results -> {
-                if (s.hits.isEmpty()) item { EmptyState("Nothing found", "No mods match for ${t.version.baseVersion} on ${t.version.loader}.") }
-                items(s.hits, key = { it.projectId }) { h ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(48.dp).clip(Naro.CutSmall).then(Modifier)) {
-                            AsyncImage(h.iconUrl, h.title, Modifier.size(48.dp), contentScale = ContentScale.Crop)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(h.title, color = Naro.Paper, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(h.description, color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text("${h.author} · ${compact(h.downloads)} downloads", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
-                        }
-                        when {
-                            h.projectId in installedIds -> Tag("Installed", Naro.Lichen)
-                            h.projectId in working -> Tag("Working", Naro.Ember)
-                            else -> NaroButton("Get", { vm.install(h.projectId) }, kind = ButtonKind.Quiet)
-                        }
-                    }
-                }
-            }
-        }
-        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 

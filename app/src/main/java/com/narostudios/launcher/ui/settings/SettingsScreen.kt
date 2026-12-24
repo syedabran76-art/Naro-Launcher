@@ -45,7 +45,16 @@ import com.narostudios.launcher.ui.components.NaroButton
 import com.narostudios.launcher.ui.components.Panel
 import com.narostudios.launcher.ui.components.ScreenHeader
 import com.narostudios.launcher.ui.components.SectionLabel
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DisplaySettings
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Gamepad
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.narostudios.launcher.ui.components.RailTab
 import com.narostudios.launcher.ui.components.Tag
+import com.narostudios.launcher.ui.components.ZalithRailScaffold
 import com.narostudios.launcher.ui.naroViewModel
 import com.narostudios.launcher.ui.theme.Naro
 import com.narostudios.launcher.ui.userMessage
@@ -258,6 +267,14 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     }
 }
 
+private enum class SettingsTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    GAME("Game & Memory", Icons.Rounded.Memory),
+    GRAPHICS("Graphics & LWJGL", Icons.Rounded.DisplaySettings),
+    JAVA("Java Runtimes", Icons.Rounded.Terminal),
+    CONTROLS("Controls & HUD", Icons.Rounded.Gamepad),
+    SYSTEM("Files & System", Icons.Rounded.Folder),
+}
+
 @Composable
 fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenDiagnostics: () -> Unit = {}) {
     val vm = naroViewModel(container) { SettingsViewModel(it) }
@@ -274,360 +291,342 @@ fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenD
     val nativeRev by vm.nativeRevision.collectAsState()
     val device = vm.device
     var confirmRemoveJava by remember { mutableStateOf<Int?>(null) }
+    var tab by rememberSaveable { mutableStateOf(SettingsTab.GAME) }
+    val tabs = SettingsTab.entries.map { RailTab(it, it.label, it.icon) }
 
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Tuning", "Settings") }
-        notice?.let { (tone, msg) -> item { Banner(if (tone == BannerTone.Error) "Something went wrong" else "Done", msg, tone) { NaroButton("OK", vm::dismiss, kind = ButtonKind.Quiet) } } }
+    ZalithRailScaffold(tabs = tabs, selected = tab, onSelect = { tab = it }) { pad ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { ScreenHeader("Settings", tab.label) }
+            notice?.let { (tone, msg) -> item { Banner(if (tone == BannerTone.Error) "Something went wrong" else "Done", msg, tone) { NaroButton("OK", vm::dismiss, kind = ButtonKind.Quiet) } } }
 
-        item { SectionLabel("Diagnostics") }
-        item {
-            Panel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Find out why a launch failed. Logs record every launch stage; diagnostics check this device and your installation.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NaroButton("Logs", onOpenLogs)
-                        NaroButton("Device diagnostics", onOpenDiagnostics, kind = ButtonKind.Quiet)
+            when (tab) {
+                SettingsTab.GAME -> {
+                    item { SectionLabel("Device Hardware") }
+                    item {
+                        Panel(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("This device", style = MaterialTheme.typography.titleMedium, color = Naro.Paper)
+                                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                                    Column { Text("RAM", style = MaterialTheme.typography.labelSmall, color = Naro.PaperDim); Mono("${device.totalRamMb} MB") }
+                                    Column { Text("CORES", style = MaterialTheme.typography.labelSmall, color = Naro.PaperDim); Mono("${device.cores}") }
+                                    Column { Text("TIER", style = MaterialTheme.typography.labelSmall, color = Naro.PaperDim); Mono(device.tier.name.lowercase()) }
+                                }
+                                Text(
+                                    "Suggested preset: ${PerformancePreset.suggestFor(device).title} · memory ${PerformanceProfiles.recommendedRamMb(device)} MB",
+                                    color = Naro.PaperDim,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                    }
+                    item { SectionLabel("Instance Tuning") }
+                    val i = inst
+                    if (i == null) {
+                        item { Text("Install a version to tune an instance.", color = Naro.PaperDim) }
+                    } else {
+                        item {
+                            InstanceTuning(
+                                inst = i,
+                                maxRam = device.let { PerformanceProfiles.clampRam(Int.MAX_VALUE, it) },
+                                javaOverride = settings.javaOverrideFor(i.id),
+                                onRam = { vm.setRam(i, it) },
+                                onPreset = { vm.applyPreset(i, it) },
+                                onJavaOverride = { vm.setInstanceJavaOverride(i.id, it) },
+                            )
+                        }
+                    }
+                    item { SectionLabel("Recommended Performance Mods") }
+                    items(SuggestedMods.list, key = { it.slug }) { m ->
+                        Panel(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Mono(m.slug); if (m.risk != null) Tag("experimental", Naro.Amber)
+                                }
+                                Text(m.reason + (m.risk?.let { " $it" } ?: ""), color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
                     }
                 }
-            }
-        }
 
-        item { SectionLabel("Performance center") }
-        item {
-            Panel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This device", style = MaterialTheme.typography.titleMedium, color = Naro.Paper)
-                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                        Column { Text("RAM", style = MaterialTheme.typography.labelSmall, color = Naro.PaperDim); Mono("${device.totalRamMb} MB") }
-                        Column { Text("CORES", style = MaterialTheme.typography.labelSmall, color = Naro.PaperDim); Mono("${device.cores}") }
-                        Column { Text("TIER", style = MaterialTheme.typography.labelSmall, color = Naro.PaperDim); Mono(device.tier.name.lowercase()) }
-                    }
-                    Text("Suggested preset: ${PerformancePreset.suggestFor(device).title} · memory ${PerformanceProfiles.recommendedRamMb(device)} MB",
-                        color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-        val i = inst
-        if (i == null) {
-            item { Text("Install a version to tune an instance.", color = Naro.PaperDim) }
-        } else {
-            item {
-                InstanceTuning(
-                    inst = i,
-                    maxRam = device.let { PerformanceProfiles.clampRam(Int.MAX_VALUE, it) },
-                    javaOverride = settings.javaOverrideFor(i.id),
-                    onRam = { vm.setRam(i, it) },
-                    onPreset = { vm.applyPreset(i, it) },
-                    onJavaOverride = { vm.setInstanceJavaOverride(i.id, it) },
-                )
-            }
-        }
-        item { SectionLabel("Performance mods") }
-        items(SuggestedMods.list, key = { it.slug }) { m ->
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Mono(m.slug); if (m.risk != null) Tag("experimental", Naro.Amber)
-                }
-                Text(m.reason + (m.risk?.let { " $it" } ?: ""), color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        item { Text("Find these in the Mods tab. Compatibility is checked against your instance's version and loader.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium) }
-
-        item { SectionLabel("Game management") }
-        val gi = inst
-        if (gi == null) item { Text("Install a version to manage its worlds and settings.", color = Naro.PaperDim) }
-        else item { GameManagement(gi, vm) }
-
-        item { SectionLabel("NARO ENGINE · Rendering & Controls") }
-        item {
-            Panel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Renderer backend (ARM64)", style = MaterialTheme.typography.titleMedium, color = Naro.Paper)
-                    RendererBackend.entries.forEach { r ->
-                        val rStatus = remember(r, nativeRev) { vm.rendererStatus(r) }
-                        val rDist = remember(r) { vm.rendererDistribution(r) }
-                        val pickRenderer = androidx.activity.compose.rememberLauncherForActivityResult(
-                            androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-                        ) { uri -> if (uri != null) vm.importRenderer(r, uri) }
-                        val isThisRenBusy = renBusy == r
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(r.displayName, color = Naro.Paper, style = MaterialTheme.typography.bodyMedium)
-                                        when (rStatus) {
-                                            is com.narostudios.engine.rendering.RendererStatus.Ready -> Tag("ready", Naro.Lichen)
-                                            is com.narostudios.engine.rendering.RendererStatus.IncompatibleArch -> Tag("wrong arch", Naro.Rust)
-                                            is com.narostudios.engine.rendering.RendererStatus.Missing -> Tag("missing", Naro.PaperDim)
+                SettingsTab.GRAPHICS -> {
+                    item { SectionLabel("Renderer Backend (ARM64)") }
+                    item {
+                        Panel(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                RendererBackend.entries.forEach { r ->
+                                    val rStatus = remember(r, nativeRev) { vm.rendererStatus(r) }
+                                    val rDist = remember(r) { vm.rendererDistribution(r) }
+                                    val pickRenderer = androidx.activity.compose.rememberLauncherForActivityResult(
+                                        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                                    ) { uri -> if (uri != null) vm.importRenderer(r, uri) }
+                                    val isThisRenBusy = renBusy == r
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Column(Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text(r.displayName, color = Naro.Paper, style = MaterialTheme.typography.titleSmall)
+                                                    when (rStatus) {
+                                                        is com.narostudios.engine.rendering.RendererStatus.Ready -> Tag("ready", Naro.Lichen)
+                                                        is com.narostudios.engine.rendering.RendererStatus.IncompatibleArch -> Tag("wrong arch", Naro.Rust)
+                                                        is com.narostudios.engine.rendering.RendererStatus.Missing -> Tag("missing", Naro.PaperDim)
+                                                    }
+                                                }
+                                                Text("${r.description} (${r.license})", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            if (settings.renderer == r) Tag("Selected", Naro.Ember)
+                                            else NaroButton("Use", { vm.setRenderer(r) }, kind = ButtonKind.Quiet)
+                                        }
+                                        if (isThisRenBusy) {
+                                            val p = renProgress
+                                            com.narostudios.launcher.ui.components.ProgressStrip(p?.fraction)
+                                            if (p != null) {
+                                                val bytesText = if (p.bytesTotal > 0L) {
+                                                    val speed = if (p.speedBps > 0L) " · ${com.narostudios.launcher.ui.components.formatBytes(p.speedBps)}/s" else ""
+                                                    "${p.stage}: ${com.narostudios.launcher.ui.components.formatBytes(p.bytesDone)} / ${com.narostudios.launcher.ui.components.formatBytes(p.bytesTotal)}$speed"
+                                                } else p.stage
+                                                Mono(bytesText, Naro.PaperDim)
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (rDist != null) {
+                                                NaroButton(
+                                                    when {
+                                                        isThisRenBusy -> "Working…"
+                                                        rStatus is com.narostudios.engine.rendering.RendererStatus.Ready -> "Update"
+                                                        else -> "Download"
+                                                    },
+                                                    { vm.downloadRenderer(r) },
+                                                    kind = if (rStatus is com.narostudios.engine.rendering.RendererStatus.Ready) ButtonKind.Quiet else ButtonKind.Primary,
+                                                    enabled = renBusy == null,
+                                                )
+                                            }
+                                            NaroButton("Import .so/.apk", { pickRenderer.launch(arrayOf("*/*")) }, kind = ButtonKind.Quiet, enabled = renBusy == null)
+                                            if (rStatus !is com.narostudios.engine.rendering.RendererStatus.Missing) {
+                                                NaroButton("Remove", { vm.removeRenderer(r) }, kind = ButtonKind.Danger, enabled = renBusy == null)
+                                            }
                                         }
                                     }
-                                    Text("${r.description} (${r.license})", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
-                                }
-                                if (settings.renderer == r) Tag("selected", Naro.Lichen)
-                                else NaroButton("Use", { vm.setRenderer(r) }, kind = ButtonKind.Quiet)
-                            }
-                            if (isThisRenBusy) {
-                                val p = renProgress
-                                com.narostudios.launcher.ui.components.ProgressStrip(p?.fraction)
-                                if (p != null) {
-                                    val bytesText = if (p.bytesTotal > 0L) {
-                                        val speed = if (p.speedBps > 0L) " · ${com.narostudios.launcher.ui.components.formatBytes(p.speedBps)}/s" else ""
-                                        "${p.stage}: ${com.narostudios.launcher.ui.components.formatBytes(p.bytesDone)} / ${com.narostudios.launcher.ui.components.formatBytes(p.bytesTotal)}$speed"
-                                    } else p.stage
-                                    Mono(bytesText, Naro.PaperDim)
-                                }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (rDist != null) {
-                                    NaroButton(
-                                        when {
-                                            isThisRenBusy -> "Working…"
-                                            rStatus is com.narostudios.engine.rendering.RendererStatus.Ready -> "Update"
-                                            else -> "Download"
-                                        },
-                                        { vm.downloadRenderer(r) },
-                                        kind = if (rStatus is com.narostudios.engine.rendering.RendererStatus.Ready) ButtonKind.Quiet else ButtonKind.Primary,
-                                        enabled = renBusy == null,
-                                    )
-                                }
-                                NaroButton(
-                                    "Import .so/.apk",
-                                    { pickRenderer.launch(arrayOf("*/*")) },
-                                    kind = ButtonKind.Quiet,
-                                    enabled = renBusy == null,
-                                )
-                                if (rStatus !is com.narostudios.engine.rendering.RendererStatus.Missing) {
-                                    NaroButton(
-                                        "Remove",
-                                        { vm.removeRenderer(r) },
-                                        kind = ButtonKind.Danger,
-                                        enabled = renBusy == null,
-                                    )
                                 }
                             }
                         }
                     }
-                    val pickLwjgl = androidx.activity.compose.rememberLauncherForActivityResult(
-                        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-                    ) { uri -> if (uri != null) vm.importLwjglBundle(uri) }
-                    val curAudit = remember(nativeRev, settings.renderer) { vm.auditFor(settings.renderer) }
-                    Text("Android LWJGL 3.3.3 bundle (BSD-3-Clause + OpenAL LGPL-2.1)", style = MaterialTheme.typography.titleMedium, color = Naro.Paper)
-                    Text(
-                        "JARs: ${curAudit.lwjglAndroidJars.size} · ARM64 libs: ${curAudit.lwjglNativeLibs.size} · OpenAL: ${if (curAudit.openAlLib != null) "ready" else "missing"}",
-                        color = if (curAudit.hasLwjglComplete) Naro.Lichen else Naro.Amber,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                    if (!curAudit.hasLwjglComplete) {
-                        val missing = (curAudit.missingLwjglJars + curAudit.missingLwjglNatives).take(6).joinToString()
-                        if (missing.isNotEmpty()) {
-                            Text("Missing for MC 1.21: $missing", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    if (lwjglBusy) {
-                        val p = lwjglProg
-                        com.narostudios.launcher.ui.components.ProgressStrip(p?.fraction)
-                        if (p != null) {
-                            val bytesText = if (p.bytesTotal > 0L) {
-                                val speed = if (p.speedBps > 0L) " · ${com.narostudios.launcher.ui.components.formatBytes(p.speedBps)}/s" else ""
-                                "${p.stage}: ${com.narostudios.launcher.ui.components.formatBytes(p.bytesDone)} / ${com.narostudios.launcher.ui.components.formatBytes(p.bytesTotal)}$speed"
-                            } else p.stage
-                            Mono(bytesText, Naro.PaperDim)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NaroButton(
-                            when {
-                                lwjglBusy -> "Working…"
-                                curAudit.hasLwjglComplete -> "Re-verify"
-                                else -> "Download"
-                            },
-                            vm::downloadLwjgl3,
-                            kind = if (curAudit.hasLwjglComplete) ButtonKind.Quiet else ButtonKind.Primary,
-                            enabled = !lwjglBusy,
-                        )
-                        NaroButton(
-                            "Import .zip",
-                            { pickLwjgl.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
-                            kind = ButtonKind.Quiet,
-                            enabled = !lwjglBusy,
-                        )
-                        if (curAudit.lwjglAndroidJars.isNotEmpty() || curAudit.lwjglNativeLibs.isNotEmpty()) {
-                            NaroButton(
-                                "Remove",
-                                vm::removeLwjglBundle,
-                                kind = ButtonKind.Danger,
-                                enabled = !lwjglBusy,
-                            )
-                        }
-                    }
-                    Row { Text("Resolution scale", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("${(settings.resolutionScale * 100).toInt()}%") }
-                    Slider(settings.resolutionScale, { vm.setResolutionScale(it) }, valueRange = 0.5f..1.0f)
-                    Row { Text("Touch sensitivity", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("%.1fx".format(settings.touchSensitivity)) }
-                    Slider(settings.touchSensitivity, { vm.setTouchSensitivity(it) }, valueRange = 0.3f..2.5f)
-                    Row { Text("Controls opacity", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("${(settings.controlsOpacity * 100).toInt()}%") }
-                    Slider(settings.controlsOpacity, { vm.setControlsOpacity(it) }, valueRange = 0.2f..1.0f)
-                    Row { Text("Controls scale", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("%.1fx".format(settings.controlsScale)) }
-                    Slider(settings.controlsScale, { vm.setControlsScale(it) }, valueRange = 0.6f..1.5f)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Performance HUD in-game", color = Naro.Paper, modifier = Modifier.weight(1f))
-                        Switch(settings.showPerformanceHud, vm::setHud)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Show hotbar 1–9 strip", color = Naro.Paper, modifier = Modifier.weight(1f))
-                        Switch(settings.showHotbar, vm::setShowHotbar)
-                    }
-                }
-            }
-        }
 
-        item { SectionLabel("Downloads") }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Wi‑Fi only", color = Naro.Paper, style = MaterialTheme.typography.titleMedium)
-                    Text("Installs wait for an unmetered network.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
-                }
-                Switch(settings.wifiOnlyDownloads, vm::setWifi)
-            }
-        }
-
-        item { SectionLabel("Java runtimes (ARM64)") }
-        item {
-            Text(
-                "Official Android ARM64 OpenJDK builds are downloaded on demand with SHA-256 verification (AngelAuraMC, GPLv2+CE) or imported manually (.tar.xz / .zip). Updates preserve your existing runtime until the new one passes validation.",
-                color = Naro.PaperDim,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        items(listOf(8, 17, 21), key = { it }) { major ->
-            val status = remember(major, rtRevision) { vm.runtimeStatus(major) }
-            val dist = remember(major) { vm.runtimeDistribution(major) }
-            val pickJre = androidx.activity.compose.rememberLauncherForActivityResult(
-                androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-            ) { uri -> if (uri != null) vm.importRuntime(major, uri) }
-            val isThisBusy = busy == major
-            Panel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Mono("Java $major")
-                                when (status) {
-                                    is RuntimeStatus.Installed -> Tag("ready", Naro.Lichen)
-                                    is RuntimeStatus.Corrupted -> Tag("corrupted", Naro.Rust)
-                                    is RuntimeStatus.IncompatibleArch -> Tag("wrong arch", Naro.Rust)
-                                    is RuntimeStatus.Unavailable -> Tag("not installed", Naro.PaperDim)
-                                }
-                            }
-                            if (dist != null) {
+                    item { SectionLabel("Android LWJGL3 & Resolution") }
+                    item {
+                        val pickLwjgl = androidx.activity.compose.rememberLauncherForActivityResult(
+                            androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                        ) { uri -> if (uri != null) vm.importLwjglBundle(uri) }
+                        val curAudit = remember(nativeRev, settings.renderer) { vm.auditFor(settings.renderer) }
+                        Panel(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Android LWJGL 3.3.3 bundle (BSD-3-Clause + OpenAL LGPL-2.1)", style = MaterialTheme.typography.titleMedium, color = Naro.Paper)
                                 Text(
-                                    "${dist.minMinecraftHint} · ${com.narostudios.launcher.ui.components.formatBytes(dist.sizeBytes)} download · GPLv2+CE",
-                                    color = Naro.PaperDim,
+                                    "JARs: ${curAudit.lwjglAndroidJars.size} · ARM64 libs: ${curAudit.lwjglNativeLibs.size} · OpenAL: ${if (curAudit.openAlLib != null) "ready" else "missing"}",
+                                    color = if (curAudit.hasLwjglComplete) Naro.Lichen else Naro.Amber,
                                     style = MaterialTheme.typography.labelSmall,
                                 )
+                                if (!curAudit.hasLwjglComplete) {
+                                    val missing = (curAudit.missingLwjglJars + curAudit.missingLwjglNatives).take(6).joinToString()
+                                    if (missing.isNotEmpty()) {
+                                        Text("Missing for MC 1.21: $missing", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                if (lwjglBusy) {
+                                    val p = lwjglProg
+                                    com.narostudios.launcher.ui.components.ProgressStrip(p?.fraction)
+                                    if (p != null) {
+                                        val bytesText = if (p.bytesTotal > 0L) {
+                                            val speed = if (p.speedBps > 0L) " · ${com.narostudios.launcher.ui.components.formatBytes(p.speedBps)}/s" else ""
+                                            "${p.stage}: ${com.narostudios.launcher.ui.components.formatBytes(p.bytesDone)} / ${com.narostudios.launcher.ui.components.formatBytes(p.bytesTotal)}$speed"
+                                        } else p.stage
+                                        Mono(bytesText, Naro.PaperDim)
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    NaroButton(
+                                        when {
+                                            lwjglBusy -> "Working…"
+                                            curAudit.hasLwjglComplete -> "Re-verify"
+                                            else -> "Download"
+                                        },
+                                        vm::downloadLwjgl3,
+                                        kind = if (curAudit.hasLwjglComplete) ButtonKind.Quiet else ButtonKind.Primary,
+                                        enabled = !lwjglBusy,
+                                    )
+                                    NaroButton("Import .zip", { pickLwjgl.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, kind = ButtonKind.Quiet, enabled = !lwjglBusy)
+                                    if (curAudit.lwjglAndroidJars.isNotEmpty() || curAudit.lwjglNativeLibs.isNotEmpty()) {
+                                        NaroButton("Remove", vm::removeLwjglBundle, kind = ButtonKind.Danger, enabled = !lwjglBusy)
+                                    }
+                                }
+                                Row { Text("Resolution scale", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("${(settings.resolutionScale * 100).toInt()}%") }
+                                Slider(settings.resolutionScale, { vm.setResolutionScale(it) }, valueRange = 0.5f..1.0f)
                             }
-                        }
-                    }
-                    when (status) {
-                        is RuntimeStatus.Installed -> {
-                            val ver = status.detectedVersion ?: dist?.releaseVersion ?: "Java $major"
-                            val sizePart = if (status.sizeBytes > 0L) " · ${com.narostudios.launcher.ui.components.formatBytes(status.sizeBytes)}" else ""
-                            val srcPart = status.source?.let { s -> if (s.startsWith("catalog:")) " · official catalog" else " · manual import" } ?: ""
-                            Text("ARM64 verified: $ver$sizePart$srcPart", color = Naro.Lichen, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        is RuntimeStatus.Corrupted ->
-                            Text("Corrupted: ${status.reason}", color = Naro.Rust, style = MaterialTheme.typography.bodyMedium)
-                        is RuntimeStatus.IncompatibleArch ->
-                            Text("Incompatible architecture (${status.arch}); ARM64 (arm64-v8a) required", color = Naro.Rust, style = MaterialTheme.typography.bodyMedium)
-                        is RuntimeStatus.Unavailable ->
-                            Text("Download the verified ARM64 JRE or import a local .tar.xz / .zip archive.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    if (isThisBusy) {
-                        val p = rtProgress
-                        com.narostudios.launcher.ui.components.ProgressStrip(p?.fraction)
-                        if (p != null) {
-                            val bytesText = if (p.bytesTotal > 0L) {
-                                val speed = if (p.speedBps > 0L) " · ${com.narostudios.launcher.ui.components.formatBytes(p.speedBps)}/s" else ""
-                                "${p.stage}: ${com.narostudios.launcher.ui.components.formatBytes(p.bytesDone)} / ${com.narostudios.launcher.ui.components.formatBytes(p.bytesTotal)}$speed"
-                            } else p.stage
-                            Mono(bytesText, Naro.PaperDim)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (dist != null) {
-                            val dlLabel = when {
-                                isThisBusy -> "Working…"
-                                status is RuntimeStatus.Installed -> "Update"
-                                status is RuntimeStatus.Corrupted -> "Repair"
-                                else -> "Download"
-                            }
-                            NaroButton(
-                                dlLabel,
-                                { vm.downloadRuntime(major) },
-                                kind = if (status is RuntimeStatus.Installed) ButtonKind.Quiet else ButtonKind.Primary,
-                                enabled = busy == null,
-                            )
-                        }
-                        NaroButton(
-                            "Import",
-                            { pickJre.launch(arrayOf("*/*")) },
-                            kind = ButtonKind.Quiet,
-                            enabled = busy == null,
-                        )
-                        if (status !is RuntimeStatus.Unavailable) {
-                            NaroButton(
-                                "Remove",
-                                { confirmRemoveJava = major },
-                                kind = ButtonKind.Danger,
-                                enabled = busy == null,
-                            )
                         }
                     }
                 }
-            }
-        }
 
-        item { SectionLabel("About") }
-        item {
-            Panel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Mono("NARO Launcher ${BuildConfig.VERSION_NAME}")
-                    Mono("${EngineBrand.NAME} ${EngineBrand.VERSION} · ${EngineBrand.PRODUCT_LINE}")
-                    Text("Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
-                    val curBackend = remember(nativeRev, settings.renderer) { vm.backendStatusFor(settings.renderer) }
-                    when (curBackend) {
-                        BackendStatus.Ready -> Tag("NARO ENGINE ready", Naro.Lichen)
-                        is BackendStatus.Missing -> Banner("NARO ENGINE prerequisites incomplete", curBackend.reason, BannerTone.Warning)
+                SettingsTab.JAVA -> {
+                    item {
+                        Text(
+                            "Official Android ARM64 OpenJDK builds are downloaded on demand with SHA-256 verification (AngelAuraMC, GPLv2+CE) or imported manually (.tar.xz / .zip). Updates preserve your existing runtime until the new one passes validation.",
+                            color = Naro.PaperDim,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
-                    val audit = remember(nativeRev, settings.renderer) { vm.auditFor(settings.renderer) }
-                    Text("Native runtime audit (${settings.renderer.displayName}):", color = Naro.Paper, style = MaterialTheme.typography.labelSmall)
-                    Mono(
-                        "• libnaroengine.so: ${if (audit.engineBridgePresent) "ARM64 ready" else "missing"}",
-                        if (audit.engineBridgePresent) Naro.Lichen else Naro.Rust,
-                    )
-                    Mono(
-                        "• Renderer lib: ${audit.glTranslationLib?.name ?: "missing (${settings.renderer.candidateLibNames.joinToString()})"}",
-                        if (audit.glTranslationLib != null) Naro.Lichen else Naro.Amber,
-                    )
-                    Mono(
-                        "• Android LWJGL3 JARs: ${if (audit.lwjglAndroidJars.isNotEmpty()) "${audit.lwjglAndroidJars.size} installed" else "missing (runtimes/lwjgl)"}",
-                        if (audit.lwjglAndroidJars.isNotEmpty()) Naro.Lichen else Naro.Amber,
-                    )
-                    Mono(
-                        "• LWJGL3 ARM64 native (liblwjgl.so): ${if (audit.hasLwjglCoreNative) "ARM64 ready (${audit.lwjglNativeLibs.size} libs)" else "missing (runtimes/natives)"}",
-                        if (audit.hasLwjglCoreNative) Naro.Lichen else Naro.Amber,
-                    )
-                    Mono(
-                        "• libopenal.so: ${audit.openAlLib?.name ?: "not installed (optional audio)"}",
-                        Naro.PaperDim,
-                    )
-                    if (audit.rejectedNonArm64.isNotEmpty()) {
-                        Mono("• Rejected non-ARM64: ${audit.rejectedNonArm64.joinToString()}", Naro.Rust)
+                    items(listOf(8, 17, 21), key = { it }) { major ->
+                        val status = remember(major, rtRevision) { vm.runtimeStatus(major) }
+                        val dist = remember(major) { vm.runtimeDistribution(major) }
+                        val pickJre = androidx.activity.compose.rememberLauncherForActivityResult(
+                            androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                        ) { uri -> if (uri != null) vm.importRuntime(major, uri) }
+                        val isThisBusy = busy == major
+                        Panel(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Mono("Java $major")
+                                            when (status) {
+                                                is RuntimeStatus.Installed -> Tag("ready", Naro.Lichen)
+                                                is RuntimeStatus.Corrupted -> Tag("corrupted", Naro.Rust)
+                                                is RuntimeStatus.IncompatibleArch -> Tag("wrong arch", Naro.Rust)
+                                                is RuntimeStatus.Unavailable -> Tag("not installed", Naro.PaperDim)
+                                            }
+                                        }
+                                        if (dist != null) {
+                                            Text(
+                                                "${dist.minMinecraftHint} · ${com.narostudios.launcher.ui.components.formatBytes(dist.sizeBytes)} download · GPLv2+CE",
+                                                color = Naro.PaperDim,
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    }
+                                }
+                                when (status) {
+                                    is RuntimeStatus.Installed -> {
+                                        val ver = status.detectedVersion ?: dist?.releaseVersion ?: "Java $major"
+                                        val sizePart = if (status.sizeBytes > 0L) " · ${com.narostudios.launcher.ui.components.formatBytes(status.sizeBytes)}" else ""
+                                        val srcPart = status.source?.let { s -> if (s.startsWith("catalog:")) " · official catalog" else " · manual import" } ?: ""
+                                        Text("ARM64 verified: $ver$sizePart$srcPart", color = Naro.Lichen, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    is RuntimeStatus.Corrupted -> Text("Corrupted: ${status.reason}", color = Naro.Rust, style = MaterialTheme.typography.bodyMedium)
+                                    is RuntimeStatus.IncompatibleArch -> Text("Incompatible architecture (${status.arch}); ARM64 (arm64-v8a) required", color = Naro.Rust, style = MaterialTheme.typography.bodyMedium)
+                                    is RuntimeStatus.Unavailable -> Text("Download the verified ARM64 JRE or import a local .tar.xz / .zip archive.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
+                                }
+                                if (isThisBusy) {
+                                    val p = rtProgress
+                                    com.narostudios.launcher.ui.components.ProgressStrip(p?.fraction)
+                                    if (p != null) {
+                                        val bytesText = if (p.bytesTotal > 0L) {
+                                            val speed = if (p.speedBps > 0L) " · ${com.narostudios.launcher.ui.components.formatBytes(p.speedBps)}/s" else ""
+                                            "${p.stage}: ${com.narostudios.launcher.ui.components.formatBytes(p.bytesDone)} / ${com.narostudios.launcher.ui.components.formatBytes(p.bytesTotal)}$speed"
+                                        } else p.stage
+                                        Mono(bytesText, Naro.PaperDim)
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (dist != null) {
+                                        val dlLabel = when {
+                                            isThisBusy -> "Working…"
+                                            status is RuntimeStatus.Installed -> "Update"
+                                            status is RuntimeStatus.Corrupted -> "Repair"
+                                            else -> "Download"
+                                        }
+                                        NaroButton(dlLabel, { vm.downloadRuntime(major) }, kind = if (status is RuntimeStatus.Installed) ButtonKind.Quiet else ButtonKind.Primary, enabled = busy == null)
+                                    }
+                                    NaroButton("Import", { pickJre.launch(arrayOf("*/*")) }, kind = ButtonKind.Quiet, enabled = busy == null)
+                                    if (status !is RuntimeStatus.Unavailable) {
+                                        NaroButton("Remove", { confirmRemoveJava = major }, kind = ButtonKind.Danger, enabled = busy == null)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SettingsTab.CONTROLS -> {
+                    item {
+                        Panel(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row { Text("Touch sensitivity", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("%.1fx".format(settings.touchSensitivity)) }
+                                Slider(settings.touchSensitivity, { vm.setTouchSensitivity(it) }, valueRange = 0.3f..2.5f)
+                                Row { Text("Controls opacity", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("${(settings.controlsOpacity * 100).toInt()}%") }
+                                Slider(settings.controlsOpacity, { vm.setControlsOpacity(it) }, valueRange = 0.2f..1.0f)
+                                Row { Text("Controls scale", color = Naro.PaperDim, modifier = Modifier.weight(1f)); Mono("%.1fx".format(settings.controlsScale)) }
+                                Slider(settings.controlsScale, { vm.setControlsScale(it) }, valueRange = 0.6f..1.5f)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Performance HUD in-game", color = Naro.Paper, modifier = Modifier.weight(1f))
+                                    Switch(settings.showPerformanceHud, vm::setHud)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Show hotbar 1–9 strip", color = Naro.Paper, modifier = Modifier.weight(1f))
+                                    Switch(settings.showHotbar, vm::setShowHotbar)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SettingsTab.SYSTEM -> {
+                    item { SectionLabel("Downloads") }
+                    item {
+                        Panel(Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Wi‑Fi only", color = Naro.Paper, style = MaterialTheme.typography.titleMedium)
+                                    Text("Installs wait for an unmetered network.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
+                                }
+                                Switch(settings.wifiOnlyDownloads, vm::setWifi)
+                            }
+                        }
+                    }
+                    item { SectionLabel("Game Management & Backups") }
+                    val gi = inst
+                    if (gi == null) item { Text("Install a version to manage its worlds and settings.", color = Naro.PaperDim) }
+                    else item { GameManagement(gi, vm) }
+
+                    item { SectionLabel("Diagnostics & Logs") }
+                    item {
+                        Panel(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Find out why a launch failed. Logs record every launch stage; diagnostics check this device and your installation.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    NaroButton("Logs", onOpenLogs)
+                                    NaroButton("Device diagnostics", onOpenDiagnostics, kind = ButtonKind.Quiet)
+                                }
+                            }
+                        }
+                    }
+
+                    item { SectionLabel("About & Native Audit") }
+                    item {
+                        Panel(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Mono("NARO Launcher ${BuildConfig.VERSION_NAME}")
+                                Mono("${EngineBrand.NAME} ${EngineBrand.VERSION} · ${EngineBrand.PRODUCT_LINE}")
+                                Text("Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.", color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
+                                val curBackend = remember(nativeRev, settings.renderer) { vm.backendStatusFor(settings.renderer) }
+                                when (curBackend) {
+                                    BackendStatus.Ready -> Tag("NARO ENGINE ready", Naro.Lichen)
+                                    is BackendStatus.Missing -> Banner("NARO ENGINE prerequisites incomplete", curBackend.reason, BannerTone.Warning)
+                                }
+                                val audit = remember(nativeRev, settings.renderer) { vm.auditFor(settings.renderer) }
+                                Text("Native runtime audit (${settings.renderer.displayName}):", color = Naro.Paper, style = MaterialTheme.typography.labelSmall)
+                                Mono("• libnaroengine.so: ${if (audit.engineBridgePresent) "ARM64 ready" else "missing"}", if (audit.engineBridgePresent) Naro.Lichen else Naro.Rust)
+                                Mono("• Renderer lib: ${audit.glTranslationLib?.name ?: "missing (${settings.renderer.candidateLibNames.joinToString()})"}", if (audit.glTranslationLib != null) Naro.Lichen else Naro.Amber)
+                                Mono("• Android LWJGL3 JARs: ${if (audit.lwjglAndroidJars.isNotEmpty()) "${audit.lwjglAndroidJars.size} installed" else "missing (runtimes/lwjgl)"}", if (audit.lwjglAndroidJars.isNotEmpty()) Naro.Lichen else Naro.Amber)
+                                Mono("• LWJGL3 ARM64 native (liblwjgl.so): ${if (audit.hasLwjglCoreNative) "ARM64 ready (${audit.lwjglNativeLibs.size} libs)" else "missing (runtimes/natives)"}", if (audit.hasLwjglCoreNative) Naro.Lichen else Naro.Amber)
+                                Mono("• libopenal.so: ${audit.openAlLib?.name ?: "not installed (optional audio)"}", Naro.PaperDim)
+                                if (audit.rejectedNonArm64.isNotEmpty()) {
+                                    Mono("• Rejected non-ARM64: ${audit.rejectedNonArm64.joinToString()}", Naro.Rust)
+                                }
+                            }
+                        }
                     }
                 }
             }
+            item { Spacer(Modifier.height(16.dp)) }
         }
-        item { Spacer(Modifier.height(24.dp)) }
     }
 
     confirmRemoveJava?.let { major ->

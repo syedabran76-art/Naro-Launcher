@@ -43,9 +43,17 @@ import com.narostudios.launcher.ui.components.ProgressStrip
 import com.narostudios.launcher.ui.components.ScreenHeader
 import com.narostudios.launcher.ui.components.SectionLabel
 import com.narostudios.launcher.ui.components.formatBytes
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.narostudios.launcher.ui.components.RailTab
 import com.narostudios.launcher.ui.components.Tag
+import com.narostudios.launcher.ui.components.ZalithRailScaffold
 import com.narostudios.launcher.ui.home.DownloadRow
 import com.narostudios.launcher.ui.naroViewModel
 import com.narostudios.launcher.ui.theme.Naro
@@ -167,6 +175,8 @@ class VersionsViewModel(private val c: AppContainer) : ViewModel() {
     fun dismissMessage() { message.value = null }
 }
 
+private enum class VersionSection { INSTALLED, DOWNLOAD }
+
 @Composable
 fun VersionsScreen(container: AppContainer) {
     val vm = naroViewModel(container) { VersionsViewModel(it) }
@@ -183,92 +193,123 @@ fun VersionsScreen(container: AppContainer) {
     val confirmRemove by vm.confirmRemove.collectAsState()
     val dlById = downloads.associateBy { it.id }
     val installedIds = installed.map { it.id }.toSet()
+    var section by rememberSaveable { mutableStateOf(VersionSection.INSTALLED) }
 
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("Game files", "Versions") }
-        message?.let { m -> item { Banner("Can't remove", m, BannerTone.Warning) { NaroButton("OK", vm::dismissMessage, kind = ButtonKind.Quiet) } } }
+    val tabs = listOf(
+        RailTab(VersionSection.INSTALLED, "Installed (${installed.size})", Icons.Rounded.Layers),
+        RailTab(VersionSection.DOWNLOAD, "Download Game", Icons.Rounded.Download),
+    )
 
-        if (installed.isNotEmpty()) {
-            item { SectionLabel("Installed") }
-            items(installed, key = { "i:" + it.id }) { v ->
-                Panel(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Mono(v.id, modifier = Modifier.weight(1f)); Tag(compat(container, v).label, Naro.Amber); Tag(v.loader, if (v.loader == "vanilla") Naro.PaperDim else Naro.Lichen); Tag("java ${v.javaMajor}")
+    ZalithRailScaffold(tabs = tabs, selected = section, onSelect = { section = it }) { pad ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            message?.let { m -> item { Banner("Can't remove", m, BannerTone.Warning) { NaroButton("OK", vm::dismissMessage, kind = ButtonKind.Quiet) } } }
+
+            if (section == VersionSection.INSTALLED) {
+                item { ScreenHeader("Game management", "Installed Versions") }
+                if (installed.isEmpty()) {
+                    item {
+                        EmptyState("No versions installed", "Download a Minecraft version to start playing.") {
+                            NaroButton("Browse Downloads", { section = VersionSection.DOWNLOAD })
                         }
-                        val vr = validation[v.id]
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            when (vr?.state) {
-                                null, com.narostudios.launcher.diag.InstallState.UNVERIFIED -> Tag("Unverified", Naro.PaperDim)
-                                com.narostudios.launcher.diag.InstallState.VERIFIED -> Tag(if (vr.deep) "Verified · checksums" else "Verified · sizes", Naro.Lichen)
-                                com.narostudios.launcher.diag.InstallState.INCOMPLETE -> Tag("Incomplete · ${vr.problems.size}", Naro.Rust)
+                    }
+                } else {
+                    items(installed, key = { "i:" + it.id }) { v ->
+                        Panel(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Mono(v.id, modifier = Modifier.weight(1f))
+                                    Tag(compat(container, v).label, Naro.Amber)
+                                    Tag(v.loader, if (v.loader == "vanilla") Naro.PaperDim else Naro.Lichen)
+                                    Tag("Java ${v.javaMajor}")
+                                }
+                                val vr = validation[v.id]
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    when (vr?.state) {
+                                        null, com.narostudios.launcher.diag.InstallState.UNVERIFIED -> Tag("Unverified", Naro.PaperDim)
+                                        com.narostudios.launcher.diag.InstallState.VERIFIED -> Tag(if (vr.deep) "Verified · checksums" else "Verified · sizes", Naro.Lichen)
+                                        com.narostudios.launcher.diag.InstallState.INCOMPLETE -> Tag("Incomplete · ${vr.problems.size}", Naro.Rust)
+                                    }
+                                    usage[v.id]?.let { Mono("${formatBytes(it)} used", Naro.PaperDim) }
+                                }
+                                if (vr != null && vr.problems.isNotEmpty()) {
+                                    Text(vr.problems.take(3).joinToString("\n") + if (vr.problems.size > 3) "\n… ${vr.problems.size - 3} more (see Logs)" else "", color = Naro.Rust, style = MaterialTheme.typography.labelSmall)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    NaroButton(if (v.id in busy) "Verifying…" else "Verify", { vm.verify(v) }, kind = ButtonKind.Quiet, enabled = v.id !in busy)
+                                    NaroButton("Repair", { vm.repair(v) }, kind = ButtonKind.Quiet)
+                                    if (v.loader == "vanilla") {
+                                        NaroButton("Fabric", { vm.openLoaders(v.baseVersion, LoaderType.FABRIC) }, kind = ButtonKind.Quiet)
+                                        NaroButton("Quilt", { vm.openLoaders(v.baseVersion, LoaderType.QUILT) }, kind = ButtonKind.Quiet)
+                                    }
+                                    NaroButton("Remove", { vm.confirmRemove.value = v }, kind = ButtonKind.Danger)
+                                }
                             }
-                            usage[v.id]?.let { Mono("${formatBytes(it)} used", Naro.PaperDim) }
                         }
-                        if (vr != null && vr.problems.isNotEmpty()) Text(vr.problems.take(3).joinToString("\n") + if (vr.problems.size > 3) "\n… ${vr.problems.size - 3} more (see Logs)" else "", color = Naro.Rust, style = MaterialTheme.typography.labelSmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            NaroButton(if (v.id in busy) "Verifying…" else "Verify", { vm.verify(v) }, kind = ButtonKind.Quiet, enabled = v.id !in busy)
-                            NaroButton("Repair", { vm.repair(v) }, kind = ButtonKind.Quiet)
+                    }
+                    item {
+                        Text(
+                            "Forge and NeoForge need their installers run on a Java runtime on the device; that is not implemented yet.",
+                            color = Naro.PaperDim,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                (loaderUi as? LoaderUi.Open)?.let { open ->
+                    item { LoaderPicker(open, onPick = { vm.installLoader(open.base, open.type, it) }, onClose = vm::closeLoaders) }
+                }
+            } else {
+                item { ScreenHeader("Mojang manifest", "Download Minecraft") }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VersionFilter.entries.forEach { f ->
+                            NaroButton(f.label, { vm.filter.value = f }, kind = if (f == filter) ButtonKind.Primary else ButtonKind.Quiet)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (v.loader == "vanilla") {
-                                NaroButton("Fabric", { vm.openLoaders(v.baseVersion, LoaderType.FABRIC) }, kind = ButtonKind.Quiet)
-                                NaroButton("Quilt", { vm.openLoaders(v.baseVersion, LoaderType.QUILT) }, kind = ButtonKind.Quiet)
+                    }
+                }
+                item {
+                    OutlinedTextField(
+                        query,
+                        { vm.query.value = it },
+                        Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = { Text("Search, e.g. 1.21") },
+                        keyboardOptions = KeyboardOptions.Default,
+                    )
+                }
+                when (val m = manifest) {
+                    ManifestUi.Loading -> item { ProgressStrip(null) }
+                    is ManifestUi.Error -> item { Banner("Couldn't load versions", m.message, BannerTone.Error) { NaroButton("Retry", vm::refresh, kind = ButtonKind.Quiet) } }
+                    is ManifestUi.Loaded -> {
+                        if (m.fromCache) item { Banner("Offline", "Showing the last list downloaded. Installing needs a connection.", BannerTone.Info) }
+                        val shown = m.entries.filter { it.type in filter.types && (query.isBlank() || it.id.contains(query.trim(), true)) }
+                        if (shown.isEmpty()) item { EmptyState("No matches", "Try another filter or search term.") }
+                        items(shown.take(200), key = { it.id }) { e ->
+                            val dl = dlById[InstallWorker.trackerId(InstallWorker.KIND_VANILLA, e.id, null)]
+                            val busyDl = dl != null && (dl.state == DownloadState.RUNNING || dl.state == DownloadState.QUEUED)
+                            Panel(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Mono(e.id)
+                                            Text(e.releaseTime.take(10), color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                        when {
+                                            e.id in installedIds -> Tag("Installed", Naro.Lichen)
+                                            busyDl -> Tag("Installing", Naro.Ember)
+                                            else -> NaroButton("Install", { vm.install(e.id) }, kind = ButtonKind.Primary)
+                                        }
+                                    }
+                                    if (dl != null && (busyDl || dl.state == DownloadState.FAILED)) {
+                                        DownloadRow(dl, { vm.cancel(dl.id) }, vm::clearFinished)
+                                    }
+                                }
                             }
-                            NaroButton("Remove", { vm.confirmRemove.value = v }, kind = ButtonKind.Danger)
                         }
                     }
                 }
             }
-            item {
-                Text("Forge and NeoForge need their installers run on a Java runtime on the device; that is not implemented yet.",
-                    color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
-            }
+            item { Spacer(Modifier.height(16.dp)) }
         }
-
-        (loaderUi as? LoaderUi.Open)?.let { open ->
-            item { LoaderPicker(open, onPick = { vm.installLoader(open.base, open.type, it) }, onClose = vm::closeLoaders) }
-        }
-
-        item { SectionLabel("Available") }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VersionFilter.entries.forEach { f ->
-                    NaroButton(f.label, { vm.filter.value = f }, kind = if (f == filter) ButtonKind.Primary else ButtonKind.Quiet)
-                }
-            }
-        }
-        item {
-            OutlinedTextField(query, { vm.query.value = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search, e.g. 1.21") },
-                keyboardOptions = KeyboardOptions.Default)
-        }
-        when (val m = manifest) {
-            ManifestUi.Loading -> item { ProgressStrip(null) }
-            is ManifestUi.Error -> item { Banner("Couldn't load versions", m.message, BannerTone.Error) { NaroButton("Retry", vm::refresh, kind = ButtonKind.Quiet) } }
-            is ManifestUi.Loaded -> {
-                if (m.fromCache) item { Banner("Offline", "Showing the last list downloaded. Installing needs a connection.", BannerTone.Info) }
-                val shown = m.entries.filter { it.type in filter.types && (query.isBlank() || it.id.contains(query.trim(), true)) }
-                if (shown.isEmpty()) item { EmptyState("No matches", "Try another filter or search term.") }
-                items(shown.take(200), key = { it.id }) { e ->
-                    val dl = dlById[InstallWorker.trackerId(InstallWorker.KIND_VANILLA, e.id, null)]
-                    val busy = dl != null && (dl.state == DownloadState.RUNNING || dl.state == DownloadState.QUEUED)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Mono(e.id); Text(e.releaseTime.take(10), color = Naro.PaperDim, style = MaterialTheme.typography.bodyMedium)
-                            }
-                            when {
-                                e.id in installedIds -> Tag("Installed", Naro.Lichen)
-                                busy -> Tag("Installing", Naro.Ember)
-                                else -> NaroButton("Install", { vm.install(e.id) }, kind = ButtonKind.Quiet)
-                            }
-                        }
-                        if (dl != null && (busy || dl.state == DownloadState.FAILED)) DownloadRow(dl, { vm.cancel(dl.id) }, vm::clearFinished)
-                    }
-                }
-            }
-        }
-        item { Spacer(Modifier.height(24.dp)) }
     }
     confirmRemove?.let { v ->
         AlertDialog(
