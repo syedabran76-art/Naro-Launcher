@@ -131,7 +131,7 @@ fun NaroRoot(container: AppContainer, request: MainRequest? = null, onRequestCon
         val downloads by container.db.downloads().observeAll().collectAsState(initial = emptyList())
         val settings by container.settings.settings.collectAsState(initial = com.narostudios.launcher.data.settings.AppSettings())
         val accounts by container.accounts.accounts.collectAsState(initial = emptyList())
-        val activeAccount = accounts.firstOrNull { it.id == settings.selectedAccountId } ?: accounts.firstOrNull()
+        val activeAccount = accounts.firstOrNull { it.uuid == settings.selectedAccountUuid } ?: accounts.firstOrNull()
         val activeDownloads = downloads.filter { it.state == DownloadState.RUNNING || it.state == DownloadState.QUEUED || it.state == DownloadState.FAILED }
         val taskRunning = downloads.any { it.state == DownloadState.RUNNING || it.state == DownloadState.QUEUED }
 
@@ -181,7 +181,7 @@ fun NaroRoot(container: AppContainer, request: MainRequest? = null, onRequestCon
                         currentDest = if (overlay == null) dest else null,
                         activeDownloadsCount = activeDownloads.size,
                         taskRunning = taskRunning,
-                        selectedAccountName = activeAccount?.username ?: "No account",
+                        selectedAccountName = activeAccount?.name ?: "No account",
                         rendererName = settings.selectedRendererId,
                         onSelect = { target ->
                             overlay = null
@@ -268,7 +268,7 @@ fun NaroRoot(container: AppContainer, request: MainRequest? = null, onRequestCon
                     currentDest = if (overlay == null) dest else null,
                     activeDownloadsCount = activeDownloads.size,
                     taskRunning = taskRunning,
-                    selectedAccountName = activeAccount?.username ?: "No account",
+                    selectedAccountName = activeAccount?.name ?: "No account",
                     rendererName = settings.selectedRendererId,
                     onSelect = { target ->
                         overlay = null
@@ -585,7 +585,7 @@ private fun TaskDrawer(
             if (downloads.isEmpty()) {
                 EmptyState(
                     title = "No active tasks",
-                    subtitle = "Version installs and mod downloads appear here.",
+                    body = "Version installs and mod downloads appear here.",
                 )
             } else {
                 LazyColumn(
@@ -593,7 +593,7 @@ private fun TaskDrawer(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(downloads, key = { it.id }) { dl ->
-                        DownloadRow(dl) { onCancel(dl.id) }
+                        DownloadRow(dl, onCancel = { onCancel(dl.id) }, onClear = onClear)
                     }
                 }
             }
