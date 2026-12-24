@@ -9,22 +9,19 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -44,16 +41,13 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -83,7 +77,6 @@ import com.narostudios.launcher.ui.components.ButtonKind
 import com.narostudios.launcher.ui.components.EmptyState
 import com.narostudios.launcher.ui.components.NaroButton
 import com.narostudios.launcher.ui.components.ScalingIconButton
-import com.narostudios.launcher.ui.components.TextRailItem
 import com.narostudios.launcher.ui.customize.CustomizeScreen
 import com.narostudios.launcher.ui.diag.DiagnosticsScreen
 import com.narostudios.launcher.ui.diag.SessionScreen
@@ -101,12 +94,12 @@ import com.narostudios.launcher.ui.versions.VersionsScreen
 import kotlinx.coroutines.launch
 
 private enum class Dest(val label: String, val icon: ImageVector) {
-    HOME("Home", Icons.Rounded.Home),
+    HOME("NARO Launcher", Icons.Rounded.Home),
     VERSIONS("Versions", Icons.Rounded.Layers),
     DOWNLOADS("Downloads", Icons.Rounded.Download),
     MODS("Mods", Icons.Rounded.Extension),
     ACCOUNTS("Accounts", Icons.Rounded.Person),
-    JAVA_RUNTIMES("Java Runtimes", Icons.Rounded.Memory),
+    JAVA_RUNTIMES("Java", Icons.Rounded.Memory),
     RENDERERS("Renderers", Icons.Rounded.GraphicEq),
     LOGS("Logs", Icons.Rounded.Terminal),
     SETTINGS("Settings", Icons.Rounded.Tune),
@@ -115,11 +108,11 @@ private enum class Dest(val label: String, val icon: ImageVector) {
 }
 
 /**
- * Landscape-first NARO Launcher shell:
- * - On landscape/tablet (>= 600dp wide): persistent scrollable Left Sidebar with NARO branding,
- *   all 11 destinations, and compact status footer + full-height main content.
- * - On narrow portrait (< 600dp wide): compact TopBar with slide-out navigation drawer + task drawer.
- * - Full WindowInsets.safeDrawing support so nothing clips behind system bars or cutouts.
+ * Zalith Launcher 2 landscape UI shell adapted for NARO Launcher:
+ * - Compact 46dp TopBar with Back/Home, screen title, TaskDrawer toggle, and quick navigation icons.
+ * - Full-screen content area (70/30 split on Home; NavigationRail on subscreens).
+ * - Left-docked animated TaskDrawer for live downloads and installs.
+ * - Full WindowInsets.safeDrawing support for Android 16 display cutouts and system bars.
  */
 @Composable
 fun NaroRoot(container: AppContainer, request: MainRequest? = null, onRequestConsumed: () -> Unit = {}) {
@@ -127,7 +120,6 @@ fun NaroRoot(container: AppContainer, request: MainRequest? = null, onRequestCon
         var dest by rememberSaveable { mutableStateOf(Dest.HOME) }
         var overlay by rememberSaveable { mutableStateOf<String?>(null) } // "logs", "logs:<sessionId>", "session:<id>"
         var tasksExpanded by rememberSaveable { mutableStateOf(false) }
-        var portraitMenuOpen by rememberSaveable { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
 
         val downloads by container.db.downloads().observeAll().collectAsState(initial = emptyList())
@@ -154,9 +146,8 @@ fun NaroRoot(container: AppContainer, request: MainRequest? = null, onRequestCon
         }
 
         val inHome = dest == Dest.HOME && overlay == null
-        BackHandler(enabled = !inHome || tasksExpanded || portraitMenuOpen) {
+        BackHandler(enabled = !inHome || tasksExpanded) {
             when {
-                portraitMenuOpen -> portraitMenuOpen = false
                 tasksExpanded -> tasksExpanded = false
                 overlay != null -> overlay = null
                 dest != Dest.HOME -> dest = Dest.HOME
@@ -169,142 +160,75 @@ fun NaroRoot(container: AppContainer, request: MainRequest? = null, onRequestCon
             else -> dest.label
         }
 
-        BoxWithConstraints(
+        Surface(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Naro.Ink)
                 .windowInsetsPadding(WindowInsets.safeDrawing),
+            color = Naro.Ink,
+            contentColor = Naro.Paper,
         ) {
-            val isLandscape = maxWidth >= 600.dp
+            Column(Modifier.fillMaxSize()) {
+                ZalithTopBar(
+                    title = title,
+                    inHome = inHome,
+                    currentDest = if (overlay == null) dest else null,
+                    activeTaskCount = activeDownloads.size,
+                    taskRunning = taskRunning,
+                    accountName = activeAccount?.name,
+                    onBack = {
+                        if (overlay != null) overlay = null
+                        else if (dest != Dest.HOME) dest = Dest.HOME
+                    },
+                    onHome = { overlay = null; dest = Dest.HOME },
+                    onSelectDest = { target ->
+                        overlay = null
+                        dest = if (dest == target && overlay == null) Dest.HOME else target
+                    },
+                    onToggleTasks = { tasksExpanded = !tasksExpanded },
+                )
 
-            if (isLandscape) {
-                Row(Modifier.fillMaxSize()) {
-                    NaroSidebar(
-                        currentDest = if (overlay == null) dest else null,
-                        activeDownloadsCount = activeDownloads.size,
-                        taskRunning = taskRunning,
-                        selectedAccountName = activeAccount?.name ?: "No account",
-                        rendererName = settings.selectedRendererId,
-                        onSelect = { target ->
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    NaroMainContent(
+                        container = container,
+                        dest = dest,
+                        overlay = overlay,
+                        onNavigate = { target ->
                             overlay = null
                             dest = target
                         },
-                        onToggleTasks = { tasksExpanded = !tasksExpanded },
+                        onOpenOverlay = { overlay = it },
+                        onCloseOverlay = { overlay = null },
+                        onLaunchInstance = { id ->
+                            overlay = null
+                            dest = Dest.HOME
+                            scope.launch { container.launchController.launch(id) }
+                        },
                     )
-                    Box(Modifier.weight(1f).fillMaxHeight()) {
-                        NaroMainContent(
-                            container = container,
-                            dest = dest,
-                            overlay = overlay,
-                            onNavigate = { target ->
-                                overlay = null
-                                dest = target
-                            },
-                            onOpenOverlay = { overlay = it },
-                            onCloseOverlay = { overlay = null },
-                            onLaunchInstance = { id ->
-                                overlay = null
-                                dest = Dest.HOME
-                                scope.launch { container.launchController.launch(id) }
-                            },
+
+                    AnimatedVisibility(visible = tasksExpanded, enter = fadeIn(), exit = fadeOut()) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .clickable { tasksExpanded = false },
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = tasksExpanded,
+                        enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
+                        exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
+                        modifier = Modifier.align(Alignment.CenterStart).padding(8.dp),
+                    ) {
+                        TaskDrawer(
+                            downloads = activeDownloads,
+                            onCancel = { id -> scope.launch { InstallQueue.cancel(container, id) } },
+                            onClear = { scope.launch { container.db.downloads().clearFinished() } },
+                            onClose = { tasksExpanded = false },
                         )
                     }
                 }
-            } else {
-                Scaffold(
-                    containerColor = Naro.Ink,
-                    contentWindowInsets = WindowInsets(0),
-                    topBar = {
-                        PortraitTopBar(
-                            title = title,
-                            inHome = inHome,
-                            activeTaskCount = activeDownloads.size,
-                            taskRunning = taskRunning,
-                            onMenu = { portraitMenuOpen = !portraitMenuOpen },
-                            onBack = {
-                                if (overlay != null) overlay = null
-                                else if (dest != Dest.HOME) dest = Dest.HOME
-                            },
-                            onHome = { overlay = null; dest = Dest.HOME },
-                            onToggleTasks = { tasksExpanded = !tasksExpanded },
-                        )
-                    },
-                ) { pad ->
-                    Box(Modifier.fillMaxSize().padding(pad)) {
-                        NaroMainContent(
-                            container = container,
-                            dest = dest,
-                            overlay = overlay,
-                            onNavigate = { target ->
-                                overlay = null
-                                dest = target
-                            },
-                            onOpenOverlay = { overlay = it },
-                            onCloseOverlay = { overlay = null },
-                            onLaunchInstance = { id ->
-                                overlay = null
-                                dest = Dest.HOME
-                                scope.launch { container.launchController.launch(id) }
-                            },
-                        )
-                    }
-                }
-            }
-
-            // Portrait navigation drawer overlay
-            AnimatedVisibility(visible = !isLandscape && portraitMenuOpen, enter = fadeIn(), exit = fadeOut()) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .clickable { portraitMenuOpen = false },
-                )
-            }
-            AnimatedVisibility(
-                visible = !isLandscape && portraitMenuOpen,
-                enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
-                exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
-                modifier = Modifier.align(Alignment.CenterStart),
-            ) {
-                NaroSidebar(
-                    currentDest = if (overlay == null) dest else null,
-                    activeDownloadsCount = activeDownloads.size,
-                    taskRunning = taskRunning,
-                    selectedAccountName = activeAccount?.name ?: "No account",
-                    rendererName = settings.selectedRendererId,
-                    onSelect = { target ->
-                        overlay = null
-                        dest = target
-                        portraitMenuOpen = false
-                    },
-                    onToggleTasks = {
-                        portraitMenuOpen = false
-                        tasksExpanded = !tasksExpanded
-                    },
-                )
-            }
-
-            // Task Drawer overlay
-            AnimatedVisibility(visible = tasksExpanded, enter = fadeIn(), exit = fadeOut()) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.45f))
-                        .clickable { tasksExpanded = false },
-                )
-            }
-            AnimatedVisibility(
-                visible = tasksExpanded,
-                enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-                exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
-                modifier = Modifier.align(Alignment.CenterEnd),
-            ) {
-                TaskDrawer(
-                    downloads = activeDownloads,
-                    onCancel = { id -> scope.launch { InstallQueue.cancel(container, id) } },
-                    onClear = { scope.launch { container.db.downloads().clearFinished() } },
-                    onClose = { tasksExpanded = false },
-                )
             }
         }
     }
@@ -360,162 +284,117 @@ private fun NaroMainContent(
 }
 
 @Composable
-private fun NaroSidebar(
+private fun ZalithTopBar(
+    title: String,
+    inHome: Boolean,
     currentDest: Dest?,
-    activeDownloadsCount: Int,
+    activeTaskCount: Int,
     taskRunning: Boolean,
-    selectedAccountName: String,
-    rendererName: String,
-    onSelect: (Dest) -> Unit,
+    accountName: String?,
+    onBack: () -> Unit,
+    onHome: () -> Unit,
+    onSelectDest: (Dest) -> Unit,
     onToggleTasks: () -> Unit,
 ) {
+    val quickNav = listOf(
+        Dest.VERSIONS,
+        Dest.DOWNLOADS,
+        Dest.MODS,
+        Dest.ACCOUNTS,
+        Dest.JAVA_RUNTIMES,
+        Dest.RENDERERS,
+        Dest.LOGS,
+        Dest.SETTINGS,
+        Dest.ABOUT,
+    )
+
     Surface(
-        modifier = Modifier
-            .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp)
-            .width(218.dp)
-            .fillMaxHeight(),
-        shape = Naro.Cut,
+        modifier = Modifier.fillMaxWidth().height(48.dp),
         color = Naro.Panel,
         border = BorderStroke(0.5.dp, Naro.Line.copy(alpha = 0.5f)),
     ) {
-        Column(Modifier.fillMaxSize()) {
-            // Branding header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (!inHome) {
+                ScalingIconButton(onClick = onBack, size = 34.dp, containerColor = Naro.PanelHigh) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Naro.Paper, modifier = Modifier.size(18.dp))
+                }
+                ScalingIconButton(onClick = onHome, size = 34.dp, containerColor = Naro.PanelHigh) {
+                    Icon(Icons.Rounded.Home, contentDescription = "Home", tint = Naro.Ember, modifier = Modifier.size(18.dp))
+                }
+            } else {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(28.dp)
                         .clip(Naro.CutSmall)
                         .background(Naro.EmberDeep),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("N", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = Color.White)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text("NARO", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Naro.Paper)
-                    Text("LAUNCHER", style = MaterialTheme.typography.labelSmall, color = Naro.Ember)
-                }
-                ScalingIconButton(onClick = onToggleTasks, size = 34.dp, containerColor = Naro.PanelHigh) {
-                    if (taskRunning) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = Naro.Ember,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = "Tasks",
-                            tint = if (activeDownloadsCount > 0) Naro.Ember else Naro.PaperDim,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                    Text("N", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black, color = Color.White)
                 }
             }
 
-            HorizontalDivider(color = Naro.Line.copy(alpha = 0.45f))
-
-            // Scrollable Zalith-style TextRailItem navigation list
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(Dest.entries) { d ->
-                    TextRailItem(
-                        text = d.label,
-                        icon = d.icon,
-                        selected = d == currentDest,
-                        badgeCount = if (d == Dest.DOWNLOADS) activeDownloadsCount else 0,
-                        onClick = { onSelect(d) },
-                    )
-                }
-            }
-
-            HorizontalDivider(color = Naro.Line.copy(alpha = 0.45f))
-
-            // Bottom secondary telemetry strip
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Naro.PanelHigh.copy(alpha = 0.45f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = selectedAccountName,
-                    style = MaterialTheme.typography.labelMedium,
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                     color = Naro.Paper,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = "$rendererName · v${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Naro.PaperDim,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PortraitTopBar(
-    title: String,
-    inHome: Boolean,
-    activeTaskCount: Int,
-    taskRunning: Boolean,
-    onMenu: () -> Unit,
-    onBack: () -> Unit,
-    onHome: () -> Unit,
-    onToggleTasks: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().height(52.dp),
-        color = Naro.Panel,
-        border = BorderStroke(0.5.dp, Naro.Line),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            IconButton(onClick = if (inHome) onMenu else onBack) {
-                Icon(
-                    imageVector = if (inHome) Icons.Rounded.Menu else Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = if (inHome) "Menu" else "Back",
-                    tint = Naro.Paper,
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = Naro.Paper,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (!inHome) {
-                IconButton(onClick = onHome) {
-                    Icon(Icons.Rounded.Home, contentDescription = "Home", tint = Naro.PaperDim)
+                if (inHome) {
+                    Text(
+                        text = "${accountName ?: "No profile"} · v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Naro.PaperDim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            IconButton(onClick = onToggleTasks) {
+
+            // Task drawer button (Zalith style)
+            ScalingIconButton(
+                onClick = onToggleTasks,
+                size = 34.dp,
+                containerColor = if (activeTaskCount > 0) Naro.EmberContainer else Naro.PanelHigh,
+            ) {
                 if (taskRunning) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Naro.Ember)
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Naro.Ember)
                 } else {
                     Icon(
                         Icons.Rounded.Download,
                         contentDescription = "Tasks",
                         tint = if (activeTaskCount > 0) Naro.Ember else Naro.PaperDim,
+                        modifier = Modifier.size(17.dp),
                     )
+                }
+            }
+
+            // Quick navigation icons across top right (Zalith Launcher 2 TopBar)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                quickNav.forEach { d ->
+                    val selected = d == currentDest
+                    ScalingIconButton(
+                        onClick = { onSelectDest(d) },
+                        size = 34.dp,
+                        containerColor = if (selected) Naro.EmberContainer else Color.Transparent,
+                    ) {
+                        Icon(
+                            imageVector = d.icon,
+                            contentDescription = d.label,
+                            tint = if (selected) Naro.Ember else Naro.PaperDim,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }
@@ -532,10 +411,11 @@ private fun TaskDrawer(
     Surface(
         modifier = Modifier
             .fillMaxHeight()
-            .widthIn(min = 280.dp, max = 380.dp)
-            .fillMaxWidth(0.75f),
+            .widthIn(min = 280.dp, max = 360.dp)
+            .fillMaxWidth(0.35f),
+        shape = Naro.Cut,
         color = Naro.Panel,
-        border = BorderStroke(1.dp, Naro.Line),
+        border = BorderStroke(0.75.dp, Naro.Line),
     ) {
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -551,11 +431,13 @@ private fun TaskDrawer(
                     if (downloads.any { it.state == DownloadState.FAILED || it.state == DownloadState.DONE }) {
                         NaroButton("Clear", onClear, kind = ButtonKind.Quiet)
                     }
-                    IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Naro.PaperDim)
+                    ScalingIconButton(onClick = onClose, size = 32.dp, containerColor = Naro.PanelHigh) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Naro.PaperDim, modifier = Modifier.size(16.dp))
                     }
                 }
             }
+
+            HorizontalDivider(color = Naro.Line.copy(alpha = 0.5f))
 
             if (downloads.isEmpty()) {
                 EmptyState(
