@@ -188,8 +188,12 @@ class DiagnosticsLogicTest {
         assertEquals(StageStatus.FAILED, mcFail.status)
 
         val glFail = StageDetector.onLine("GLFW error 65544: Failed to create the GLFW window")!!
-        assertEquals(Stage.INIT_GRAPHICS, glFail.stage)
+        assertEquals(Stage.INIT_GLFW, glFail.stage)
         assertEquals(StageStatus.FAILED, glFail.status)
+
+        val eglFail = StageDetector.onLine("eglCreateContext failed: EGL_BAD_CONFIG")!!
+        assertEquals(Stage.INIT_RENDERER, eglFail.stage)
+        assertEquals(StageStatus.FAILED, eglFail.status)
     }
 
     @Test fun stdoutWatcherDrainsCompleteLargeStreamOnStop() {
