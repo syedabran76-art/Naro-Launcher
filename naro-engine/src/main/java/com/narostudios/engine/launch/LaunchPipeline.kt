@@ -266,6 +266,10 @@ class LaunchPipeline(
             nb.nativeSetEnv(k, v)
         }
 
+        if (glLib.name.contains("mobileglues", ignoreCase = true) || resolvedRenderer.backendHint == RendererBackend.MOBILEGLUES) {
+            val mgDir = File(gameDir, "mobileglues").apply { mkdirs() }
+            nb.nativeSetEnv("MG_DIR_PATH", mgDir.absolutePath)
+        }
         nb.nativeAttachSurface(surface, widthPx, heightPx)
         logFile.parentFile?.mkdirs()
         if (!logFile.exists()) {

@@ -40,12 +40,16 @@ object RendererCatalog {
     /** Returns the recommended environment variables for the selected renderer backend. */
     fun envFor(backend: RendererBackend, glLibName: String): Map<String, String> = when (backend) {
         RendererBackend.MOBILEGLUES -> linkedMapOf(
-            "MG_DIR_PATH" to "mobileglues",
+            "AMETHYST_RENDERER" to "opengles_mobileglues",
+            "POJAV_RENDERER" to "opengles_mobileglues",
+            "POJAVEXEC_EGL" to glLibName,
             "MG_DISABLE_ANGLE" to "1",
             "LIBGL_ES" to "3",
             "NARO_GL_LIB" to glLibName,
         )
         RendererBackend.GLES_TRANSLATION -> linkedMapOf(
+            "AMETHYST_RENDERER" to "opengles2",
+            "POJAV_RENDERER" to "opengles2",
             "LIBGL_ES" to "2",
             "LIBGL_MIPMAP" to "3",
             "LIBGL_NORMALIZE" to "1",
@@ -53,7 +57,11 @@ object RendererCatalog {
             "NARO_GL_LIB" to glLibName,
         )
         RendererBackend.ANGLE_GLES3 -> linkedMapOf(
+            "AMETHYST_RENDERER" to "opengles_system_gles",
+            "POJAV_RENDERER" to "opengles3",
             "LIBGL_ES" to "3",
+            "LIBGL_EGL" to "libEGL_angle.so",
+            "POJAVEXEC_EGL" to "libEGL_angle.so",
             "EGL_PLATFORM" to "android",
             "NARO_GL_LIB" to glLibName,
         )

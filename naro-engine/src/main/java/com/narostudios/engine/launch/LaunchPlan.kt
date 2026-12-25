@@ -148,6 +148,7 @@ object JvmArgBuilder {
         val gameCp = plan.classpath.dropLast(1)
 
         val systemProps = buildList {
+            add("-Djava.home=${javaHome.absolutePath}")
             add("-Dfile.encoding=UTF-8")
             add("-Dsun.stdout.encoding=UTF-8")
             add("-Dsun.stderr.encoding=UTF-8")
@@ -163,10 +164,13 @@ object JvmArgBuilder {
             add("-Dorg.lwjgl.system.allocator=system")
             add("-Dorg.lwjgl.librarypath=$libraryPath")
             add("-Djava.library.path=$libraryPath")
+            add("-Dglfwstub.initEgl=false")
             add("-Dfml.earlyprogresswindow=false")
             add("-Dloader.disable_forked_guis=true")
+            add("-Djdk.lang.Process.launchMechanism=FORK")
             add("-Dorg.lwjgl.glfw.checkThread0=false")
             add("-Dnaro.renderer=${plan.selectedRendererId}")
+            add("-XX:ActiveProcessorCount=${Runtime.getRuntime().availableProcessors()}")
         }
 
         val passthrough = ArrayList<String>()
