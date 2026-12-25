@@ -93,7 +93,7 @@ object LaunchPlanBuilder {
             jvmFromVersion = emptyList()
         }
 
-        val jvm = mutableListOf("-Xms${ctx.xmsMb}M", "-Xmx${ctx.xmxMb}M")
+        val jvm = mutableListOf("-Xms${ctx.xmsMb}M", "-Xmx${ctx.xmxMb}M", "-Dlog4j2.formatMsgNoLookups=true")
         jvm += ctx.extraJvmArgs
         if (modern != null) {
             jvm += jvmFromVersion

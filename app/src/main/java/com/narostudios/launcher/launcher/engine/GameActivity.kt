@@ -100,6 +100,10 @@ class GameActivity : ComponentActivity() {
     private var showPerfHud = false
     private var lastButtons = 0
     private var stickW = false; private var stickS = false; private var stickA = false; private var stickD = false
+    private var stickRx = 0f; private var stickRy = 0f
+    private var stickLookRunning = false
+    private val gamepadToggledKeys = mutableSetOf<Int>()
+    private lateinit var imeInputView: View
 
     private val consoleBuffer = LiveConsoleBuffer(maxLines = 2000)
     private val consoleLines = mutableStateListOf<ConsoleLine>()
@@ -124,6 +128,26 @@ class GameActivity : ComponentActivity() {
         }
 
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        if (Build.VERSION.SDK_INT >= 26) {
+            root.setOnCapturedPointerListener { _, ev ->
+                val b = engine.launchPipeline.inputBridge() ?: return@setOnCapturedPointerListener false
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = ev.getAxisValue(MotionEvent.AXIS_X)
+                        val dy = ev.getAxisValue(MotionEvent.AXIS_Y)
+                        if (dx != 0f || dy != 0f) b.nativePushLookDelta(dx, dy)
+                    }
+                    MotionEvent.ACTION_SCROLL -> {
+                        b.nativePushScroll(0f, ev.getAxisValue(MotionEvent.AXIS_VSCROLL))
+                    }
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP,
+                    MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE -> {
+                        trackButtons(ev.buttonState)
+                    }
+                }
+                true
+            }
+        }
         setContentView(root, ViewGroup.LayoutParams(-1, -1))
 
         val planPath = intent.getStringExtra(EXTRA_PLAN)
@@ -144,11 +168,14 @@ class GameActivity : ComponentActivity() {
         consoleSessionState = SessionTracker.derive(container.sessions.events(sid))
         NaroLog.i("Game", "GameActivity created in process ${Process.myPid()} for session $sid")
 
+        val planFile = File(planPath)
         val decodedPlan = try {
-            NaroJson.decodeFromString(LaunchPlan.serializer(), File(planPath).readText())
+            NaroJson.decodeFromString(LaunchPlan.serializer(), planFile.readText())
         } catch (e: Exception) {
             NaroLog.e("Game", "Launch plan unreadable", e)
             return failEarly(sid, "Launch plan unreadable: ${e.message}")
+        } finally {
+            runCatching { if (planFile.isFile) planFile.delete() }
         }
         plan = decodedPlan
         resolutionScale = decodedPlan.resolutionScale.coerceIn(0.25f, 1.0f)
@@ -165,11 +192,55 @@ class GameActivity : ComponentActivity() {
         surfaceView = SurfaceView(this)
         root.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
 
+        imeInputView = object : View(this) {
+            override fun onCheckIsTextEditor(): Boolean = true
+            override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection {
+                outAttrs.imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                outAttrs.inputType = android.text.InputType.TYPE_CLASS_TEXT
+                return object : android.view.inputmethod.BaseInputConnection(this, false) {
+                    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                        val b = engine.launchPipeline.inputBridge()
+                        if (b != null && text != null) {
+                            var i = 0
+                            while (i < text.length) {
+                                val cp = Character.codePointAt(text, i)
+                                b.nativePushChar(cp)
+                                i += Character.charCount(cp)
+                            }
+                        }
+                        return true
+                    }
+                    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                        val b = engine.launchPipeline.inputBridge()
+                        if (b != null && beforeLength > 0) {
+                            repeat(beforeLength) {
+                                b.nativePushKey(GlfwKeycodes.KEY_BACKSPACE, 0, true)
+                                b.nativePushKey(GlfwKeycodes.KEY_BACKSPACE, 0, false)
+                            }
+                        }
+                        return true
+                    }
+                    override fun sendKeyEvent(event: KeyEvent): Boolean {
+                        if (event.action == KeyEvent.ACTION_DOWN) return onKeyDown(event.keyCode, event)
+                        if (event.action == KeyEvent.ACTION_UP) return onKeyUp(event.keyCode, event)
+                        return super.sendKeyEvent(event)
+                    }
+                }
+            }
+        }.apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        root.addView(imeInputView, FrameLayout.LayoutParams(1, 1))
+
         controls = TouchControlsView(
             context = this,
             bridgeProvider = { engine.launchPipeline.inputBridge() },
             onProfileChanged = { updated -> engine.controls.save(updated) },
-        ).apply { profile = savedLayout }
+        ).apply {
+            profile = savedLayout
+            pointerScale = resolutionScale
+        }
         root.addView(controls, FrameLayout.LayoutParams(-1, -1))
 
         hud = TextView(this).apply {
@@ -223,7 +294,7 @@ class GameActivity : ComponentActivity() {
                     },
                     onCancelLaunch = {
                         if (exited.get()) leave(null)
-                        else handleExit(-1, "Cancelled by user from launch console")
+                        else forceQuitAndLeave("Cancelled by user from launch console")
                     },
                 )
             }
@@ -237,12 +308,14 @@ class GameActivity : ComponentActivity() {
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) { NaroLog.d("Surface", "surfaceCreated") }
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
-                val scaledW = (w * resolutionScale).toInt().coerceAtLeast(320)
-                val scaledH = (h * resolutionScale).toInt().coerceAtLeast(240)
+                val baseW = if (surfaceView.width > 0) surfaceView.width else w
+                val baseH = if (surfaceView.height > 0) surfaceView.height else h
+                val scaledW = (baseW * resolutionScale).toInt().coerceAtLeast(320)
+                val scaledH = (baseH * resolutionScale).toInt().coerceAtLeast(240)
                 if (resolutionScale < 0.99f && (w != scaledW || h != scaledH)) {
                     holder.setFixedSize(scaledW, scaledH)
                 }
-                NaroLog.d("Surface", "surfaceChanged ${w}x$h (render ${scaledW}x$scaledH) started=$started")
+                NaroLog.d("Surface", "surfaceChanged ${w}x$h (view ${baseW}x$baseH -> render ${scaledW}x$scaledH) started=$started")
                 if (!started) {
                     started = true
                     startEngine(holder, scaledW, scaledH, decodedPlan)
@@ -256,6 +329,25 @@ class GameActivity : ComponentActivity() {
             }
         })
         ui.postDelayed(watchdog, 2000)
+    }
+
+    private fun forceQuitAndLeave(reason: String) {
+        if (exited.compareAndSet(false, true)) {
+            NaroLog.i("Game", "Force quitting game process: $reason")
+            engine.logger.removeListener(engineLogListener)
+            ui.removeCallbacks(watchdog)
+            ui.removeCallbacks(stickLookRunnable)
+            watcher?.stop()
+            engine.stopGame()
+            if (sessionId.isNotEmpty()) {
+                val state = container.sessions.state(sessionId)
+                val jvmRan = state.stages.first { it.stage == Stage.START_JVM }.status == StageStatus.COMPLETED
+                val status = if (jvmRan) SessionStatus.CRASHED else SessionStatus.FAILED
+                container.crashReporter.finalize(sessionId, status, -1, reason, null, null)
+            }
+            NaroLog.flush()
+        }
+        leave(null)
     }
 
     private fun toggleMenu() {
@@ -291,9 +383,9 @@ class GameActivity : ComponentActivity() {
             })
             addView(mkBtn("Virtual Keyboard (IME)") {
                 toggleMenu()
+                imeInputView.requestFocus()
                 val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-                @Suppress("DEPRECATION")
-                imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+                imm.showSoftInput(imeInputView, InputMethodManager.SHOW_IMPLICIT)
             })
             addView(LinearLayout(this@GameActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -330,7 +422,7 @@ class GameActivity : ComponentActivity() {
                 }
             })
             addView(mkBtn("Force Quit Game") {
-                handleExit(-1, "Terminated by user from NARO quick menu")
+                forceQuitAndLeave("Terminated by user from NARO quick menu")
             })
             addView(mkBtn("Resume Game") { toggleMenu() })
         }
@@ -587,6 +679,20 @@ class GameActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private val stickLookRunnable = object : Runnable {
+        override fun run() {
+            if (exited.get() || (abs(stickRx) <= 0.15f && abs(stickRy) <= 0.15f)) {
+                stickLookRunning = false
+                return
+            }
+            engine.launchPipeline.inputBridge()?.nativePushLookDelta(
+                stickRx * 18f * controls.profile.sensitivity,
+                stickRy * 18f * controls.profile.sensitivity,
+            )
+            ui.postDelayed(this, 16L)
+        }
+    }
+
     // ---- Hardware Keyboard, Mouse & Gamepad Input ----------------------------------------------
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val b = engine.launchPipeline.inputBridge() ?: return super.onKeyDown(keyCode, event)
@@ -594,8 +700,10 @@ class GameActivity : ComponentActivity() {
             KeycodeMapper.gamepadButtonToAction(keyCode)?.let { dispatchGamepadAction(it, true); return true }
         }
         val glfw = KeycodeMapper.toGlfw(keyCode)
+        val hasChar = event.unicodeChar != 0 && !event.isCtrlPressed
+        if (glfw == 0 && !hasChar) return super.onKeyDown(keyCode, event)
         if (glfw != 0) b.nativePushKey(glfw, 0, true)
-        if (event.unicodeChar != 0 && !event.isCtrlPressed) b.nativePushChar(event.unicodeChar)
+        if (hasChar) b.nativePushChar(event.unicodeChar)
         return true
     }
 
@@ -605,7 +713,8 @@ class GameActivity : ComponentActivity() {
             KeycodeMapper.gamepadButtonToAction(keyCode)?.let { dispatchGamepadAction(it, false); return true }
         }
         val glfw = KeycodeMapper.toGlfw(keyCode)
-        if (glfw != 0) b.nativePushKey(glfw, 0, false)
+        if (glfw == 0) return super.onKeyUp(keyCode, event)
+        b.nativePushKey(glfw, 0, false)
         return true
     }
 
@@ -615,7 +724,11 @@ class GameActivity : ComponentActivity() {
             is ControlAction.Key -> b.nativePushKey(action.glfwKeycode, 0, pressed)
             is ControlAction.MouseButton -> b.nativePushMouseButton(action.button, pressed)
             is ControlAction.Scroll -> if (pressed) b.nativePushScroll(0f, action.yDelta)
-            is ControlAction.ToggleKey -> if (pressed) b.nativePushKey(action.glfwKeycode, 0, true)
+            is ControlAction.ToggleKey -> if (pressed) {
+                val on = gamepadToggledKeys.add(action.glfwKeycode)
+                if (!on) gamepadToggledKeys.remove(action.glfwKeycode)
+                b.nativePushKey(action.glfwKeycode, 0, on)
+            }
         }
     }
 
@@ -629,7 +742,7 @@ class GameActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= 26 && ev.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)) {
                 b.nativePushLookDelta(ev.x, ev.y); return true
             }
-            b.nativePushPointer(ev.x, ev.y); trackButtons(ev.buttonState); return true
+            b.nativePushPointer(ev.x * resolutionScale, ev.y * resolutionScale); trackButtons(ev.buttonState); return true
         }
         if (ev.isFromSource(InputDevice.SOURCE_JOYSTICK) && ev.action == MotionEvent.ACTION_MOVE) {
             val lx = ev.getAxisValue(MotionEvent.AXIS_X)
@@ -639,10 +752,11 @@ class GameActivity : ComponentActivity() {
             updateStickKey(GlfwKeycodes.KEY_W, ly < -0.35f, stickW) { stickW = it }
             updateStickKey(GlfwKeycodes.KEY_S, ly > 0.35f, stickS) { stickS = it }
 
-            val rx = ev.getAxisValue(MotionEvent.AXIS_Z)
-            val ry = ev.getAxisValue(MotionEvent.AXIS_RZ)
-            if (abs(rx) > 0.15f || abs(ry) > 0.15f) {
-                b.nativePushLookDelta(rx * 18f * controls.profile.sensitivity, ry * 18f * controls.profile.sensitivity)
+            stickRx = ev.getAxisValue(MotionEvent.AXIS_Z)
+            stickRy = ev.getAxisValue(MotionEvent.AXIS_RZ)
+            if ((abs(stickRx) > 0.15f || abs(stickRy) > 0.15f) && !stickLookRunning) {
+                stickLookRunning = true
+                ui.post(stickLookRunnable)
             }
             return true
         }
@@ -659,7 +773,7 @@ class GameActivity : ComponentActivity() {
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val b = engine.launchPipeline.inputBridge()
         if (b != null && ev.isFromSource(InputDevice.SOURCE_MOUSE)) {
-            b.nativePushPointer(ev.x, ev.y); trackButtons(ev.buttonState); return true
+            b.nativePushPointer(ev.x * resolutionScale, ev.y * resolutionScale); trackButtons(ev.buttonState); return true
         }
         return super.dispatchTouchEvent(ev)
     }

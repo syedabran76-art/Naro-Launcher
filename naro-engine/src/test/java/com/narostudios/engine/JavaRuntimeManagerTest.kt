@@ -103,9 +103,9 @@ class JavaRuntimeManagerTest {
     }
 
     @Test
-    fun catalogDefinesVerifiedAndroidArm64EntriesFor8_17_21() {
-        assertEquals(listOf(8, 17, 21), JavaRuntimeCatalog.supportedMajors)
-        for (major in listOf(8, 17, 21)) {
+    fun catalogDefinesVerifiedAndroidArm64EntriesFor8_17_21_25() {
+        assertEquals(listOf(8, 17, 21, 25), JavaRuntimeCatalog.supportedMajors)
+        for (major in listOf(8, 17, 21, 25)) {
             val d = JavaRuntimeCatalog.forMajor(major)
             assertNotNull("Catalog entry missing for Java $major", d)
             assertEquals(major, d!!.major)
@@ -120,6 +120,7 @@ class JavaRuntimeManagerTest {
         assertEquals(17, JavaRuntimeCatalog.recommendedMajor(17))
         assertEquals(21, JavaRuntimeCatalog.recommendedMajor(20))
         assertEquals(21, JavaRuntimeCatalog.recommendedMajor(21))
+        assertEquals(25, JavaRuntimeCatalog.recommendedMajor(25))
     }
 
     @Test

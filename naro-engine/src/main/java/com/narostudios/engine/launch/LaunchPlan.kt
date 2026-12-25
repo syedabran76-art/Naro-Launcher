@@ -168,6 +168,7 @@ object JvmArgBuilder {
             add("-Dfml.earlyprogresswindow=false")
             add("-Dloader.disable_forked_guis=true")
             add("-Djdk.lang.Process.launchMechanism=FORK")
+            add("-Dlog4j2.formatMsgNoLookups=true")
             add("-Dorg.lwjgl.glfw.checkThread0=false")
             add("-Dnaro.renderer=${plan.selectedRendererId}")
             add("-XX:ActiveProcessorCount=${Runtime.getRuntime().availableProcessors()}")

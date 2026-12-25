@@ -87,7 +87,8 @@ class VersionInstaller(
         if (index.virtual || index.map_to_resources)
             throw NaroException.Unsupported("This version uses legacy virtual assets, which are not supported yet")
 
-        val total = (clientDl?.size ?: 0) + libs.sumOf { it.size } + index.objects.values.sumOf { it.size }
+        val uniqueAssets = index.objects.values.distinctBy { it.hash }
+        val total = (clientDl?.size ?: 0) + libs.sumOf { it.size } + uniqueAssets.sumOf { it.size }
         val done = AtomicLong(0)
         val onBytes: (Long) -> Unit = { done.addAndGet(it) }
         val sem = Semaphore(8)
@@ -106,7 +107,7 @@ class VersionInstaller(
                     downloader.download(lib.url, dest, Checksums(sha1 = lib.sha1), onBytes)
                 }
             }
-            for ((_, obj) in index.objects) jobs += async {
+            for (obj in uniqueAssets) jobs += async {
                 sem.withPermit {
                     val prefix = obj.hash.take(2)
                     val dest = SafePath.resolve(paths.assetsDir, "objects/$prefix/${obj.hash}")

@@ -168,7 +168,8 @@ class VersionManager(
         val assetRef = version.assetIndex ?: throw EngineException.Unsupported("Version ${version.id} has no asset index.")
         val index = assets.fetchAndParseIndex(assetRef)
 
-        val totalBytes = (clientDl?.size ?: 0L) + libs.sumOf { it.size } + index.objects.values.sumOf { it.size }
+        val uniqueAssets = index.objects.values.distinctBy { it.hash }
+        val totalBytes = (clientDl?.size ?: 0L) + libs.sumOf { it.size } + uniqueAssets.sumOf { it.size }
         val doneBytes = AtomicLong(0L)
         val sem = Semaphore(concurrency)
         val startedAt = System.currentTimeMillis()
@@ -209,7 +210,7 @@ class VersionManager(
                     }
                 }
             }
-            for ((_, obj) in index.objects) {
+            for (obj in uniqueAssets) {
                 jobs += async {
                     sem.withPermit {
                         val url = assets.objectUrl(obj.hash)

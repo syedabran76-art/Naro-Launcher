@@ -53,11 +53,22 @@ object JavaRuntimeCatalog {
             sizeBytes = 28_675_516L,
             license = "GPL-2.0 with Classpath Exception",
             sourceRepo = "https://github.com/AngelAuraMC/angelauramc-openjdk-build",
-            minMinecraftHint = "Minecraft 1.20.5+",
+            minMinecraftHint = "Minecraft 1.20.5 – 1.21.x",
+        ),
+        25 to JavaRuntimeDistribution(
+            major = 25,
+            displayName = "OpenJDK 25 (ARM64 Android)",
+            releaseVersion = "25.0.0",
+            downloadUrl = "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download/download_jre25/jre25-android-arm64.tar.xz",
+            sha256 = "d3eb7afe2240c26728a1bb440502c5f18ac3883e932d202dd7f0c9bcbbce4c37",
+            sizeBytes = 38_031_580L,
+            license = "GPL-2.0 with Classpath Exception",
+            sourceRepo = "https://github.com/AngelAuraMC/angelauramc-openjdk-build",
+            minMinecraftHint = "Minecraft 26.x+",
         ),
     )
 
-    val supportedMajors: List<Int> = listOf(8, 17, 21)
+    val supportedMajors: List<Int> = listOf(8, 17, 21, 25)
 
     fun forMajor(major: Int): JavaRuntimeDistribution? = distributions[major]
 

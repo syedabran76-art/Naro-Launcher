@@ -197,6 +197,9 @@ class LaunchController(
         }
 
         val planFile = stage(sid, Stage.PREPARE_NATIVES) {
+            if (appSettings.selectedRendererId == com.narostudios.engine.rendering.RendererBackend.GLES_TRANSLATION.id && javaMajor >= 16) {
+                NaroLog.w("Launch", "GL4ES is selected for Minecraft ${installed.baseVersion} (Java $javaMajor). Minecraft 1.17+ requires OpenGL 3.2+; switch to MobileGlues in Renderers if rendering fails.")
+            }
             when (val s = NaroEngineBackend.statusForId(context, appSettings.selectedRendererId)) {
                 is BackendStatus.Missing -> {
                     val reason = when {
