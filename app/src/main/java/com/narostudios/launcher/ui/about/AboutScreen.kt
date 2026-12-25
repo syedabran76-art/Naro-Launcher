@@ -49,7 +49,7 @@ fun AboutScreen(container: AppContainer) {
                         color = Naro.PaperDim,
                     )
                     Text(
-                        text = "Independent Android ARM64 Minecraft: Java Edition launcher built on Kotlin + C11/JNI NARO ENGINE with Java 8/17/21 Bionic runtimes, modular OpenGL ES renderers (MobileGlues, GL4ES, ANGLE), LWJGL3/GLFW Android surface integration, Microsoft & offline profiles, and Modrinth.",
+                        text = "Landscape-first Android ARM64 launcher for Minecraft: Java Edition, powered by NARO ENGINE (Kotlin + C11/JNI) with Java 8/17/21/25 Bionic runtimes, bundled GL4ES & ANGLE, MobileGlues, Android LWJGL3, Microsoft & offline profiles, Modrinth mods, and Zalith-inspired touch/joystick controls.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Naro.PaperDim,
                     )
@@ -76,7 +76,7 @@ fun AboutScreen(container: AppContainer) {
             }
         }
 
-        item { SectionLabel("Third-Party Open Source") }
+        item { SectionLabel("Open Source & Legal") }
 
         item {
             Surface(
@@ -85,11 +85,16 @@ fun AboutScreen(container: AppContainer) {
                 color = Naro.Panel,
                 border = BorderStroke(1.dp, Naro.Line),
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "NARO Launcher & NARO ENGINE integrate open-source components including Android-compatible OpenJDK Bionic runtimes (GPLv2+CPE), LWJGL3 & GLFW (BSD-3-Clause / Zlib), MobileGlues, GL4ES (MIT), ANGLE (BSD-3-Clause), and OpenAL Soft (LGPL-2.0+). See THIRD_PARTY_NOTICES.md in the repository for complete notices.",
+                        text = "NARO Launcher (GPL-3.0) integrates the PojavLauncher / Amethyst-Android native execution engine (LGPL-3.0), Zalith Launcher 2 UI & control patterns (GPL-3.0), ByteHook (MIT), OpenJDK Bionic runtimes (GPL-2.0+CPE), LWJGL3 & GLFW (BSD-3-Clause), MobileGlues (LGPL-2.1), GL4ES (MIT), ANGLE (BSD-3-Clause), and OpenAL Soft (LGPL-2.1). See THIRD_PARTY_NOTICES.md in the repository for complete notices.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Naro.PaperDim,
+                    )
+                    Text(
+                        text = "Not an official Minecraft product. Not approved by or associated with Mojang Studios or Microsoft Corporation.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Naro.Ember,
                     )
                 }
             }
