@@ -945,6 +945,17 @@ class GameActivity : ComponentActivity() {
                 if (!on) gamepadToggledKeys.remove(action.glfwKeycode)
                 b.nativePushKey(action.glfwKeycode, 0, on)
             }
+            ControlAction.ToggleHud -> if (pressed) controls.controlsVisible = !controls.controlsVisible
+            ControlAction.ToggleVirtualMouse -> if (pressed) {
+                val updated = controls.profile.copy(virtualMouseMode = !controls.profile.virtualMouseMode)
+                controls.profile = updated
+                engine.controls.save(updated)
+            }
+            ControlAction.OpenKeyboard -> if (pressed) {
+                imeInputView.requestFocus()
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+                imm.showSoftInput(imeInputView, InputMethodManager.SHOW_IMPLICIT)
+            }
         }
     }
 
