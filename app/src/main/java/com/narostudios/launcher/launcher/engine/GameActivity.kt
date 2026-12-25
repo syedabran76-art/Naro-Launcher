@@ -89,6 +89,7 @@ class GameActivity : ComponentActivity() {
     private lateinit var hud: TextView
     private lateinit var perfHud: TextView
     private lateinit var menuOverlay: LinearLayout
+    private lateinit var hudEditBar: LinearLayout
     private val ui = Handler(Looper.getMainLooper())
     private var sessionId: String = ""
     private var instanceId: String = ""
@@ -187,7 +188,7 @@ class GameActivity : ComponentActivity() {
 
         val appSettings = runBlocking { container.settings.settings.first() }
         showPerfHud = appSettings.showPerformanceHud
-        val savedLayout = engine.controls.load("default").copy(
+        val savedLayout = engine.controls.load(appSettings.selectedControlLayout).copy(
             sensitivity = appSettings.touchSensitivity,
             opacity = appSettings.controlsOpacity,
             scale = appSettings.controlsScale,
@@ -310,6 +311,10 @@ class GameActivity : ComponentActivity() {
         menuOverlay.visibility = View.GONE
         root.addView(menuOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
+        hudEditBar = buildHudEditBar()
+        hudEditBar.visibility = View.GONE
+        root.addView(hudEditBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) { NaroLog.d("Surface", "surfaceCreated") }
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
@@ -375,13 +380,22 @@ class GameActivity : ComponentActivity() {
             addView(mkBtn("Toggle Touch Controls") {
                 controls.controlsVisible = !controls.controlsVisible; toggleMenu()
             })
-            addView(mkBtn("Edit Control Layout") {
+            addView(mkBtn("Edit Control HUD") {
                 controls.editMode = !controls.editMode
                 controls.controlsVisible = true
+                hudEditBar.visibility = if (controls.editMode) View.VISIBLE else View.GONE
                 toggleMenu()
             })
+            addView(mkBtn("Switch Control Layout") {
+                toggleMenu()
+                showSwitchLayoutDialog()
+            })
+            addView(mkBtn("Game Files (In-Game)") {
+                toggleMenu()
+                showInGameFileManager(LauncherPaths(this@GameActivity).instanceDir(instanceId))
+            })
             addView(mkBtn("Reset Control Layout") {
-                val def = ControlLayoutProfile()
+                val def = ControlLayoutProfile(name = controls.profile.name)
                 controls.profile = def
                 engine.controls.save(def)
                 toggleMenu()
@@ -451,6 +465,122 @@ class GameActivity : ComponentActivity() {
             })
             addView(mkBtn("Resume Game") { toggleMenu() })
         }
+    }
+
+    private fun buildHudEditBar(): LinearLayout {
+        fun barBtn(label: String, accent: Boolean = false, onClick: () -> Unit) = Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(if (accent) 0xFFE65100.toInt() else 0xEE1F2823.toInt())
+            setPadding(18, 8, 18, 8)
+            setOnClickListener { onClick() }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(0xDD101513.toInt())
+            setPadding(12, 8, 12, 8)
+            addView(barBtn("Joystick") {
+                val updated = controls.profile.copy(useVirtualJoystick = !controls.profile.useVirtualJoystick)
+                controls.profile = updated
+                engine.controls.save(updated)
+            })
+            addView(barBtn("Hotbar") {
+                val updated = controls.profile.copy(showHotbar = !controls.profile.showHotbar)
+                controls.profile = updated
+                engine.controls.save(updated)
+            })
+            addView(barBtn("+ F3") {
+                val btn = com.narostudios.engine.input.ControlButtonSpec(
+                    id = "btn_f3_${System.currentTimeMillis()}",
+                    label = "F3",
+                    normX = 0.5f,
+                    normY = 0.25f,
+                    widthDp = 52,
+                    heightDp = 42,
+                    action = com.narostudios.engine.input.ControlAction.Key(GlfwKeycodes.KEY_F3),
+                )
+                val updated = controls.profile.copy(buttons = controls.profile.buttons + btn)
+                controls.profile = updated
+                engine.controls.save(updated)
+            })
+            addView(barBtn("Reset") {
+                val def = ControlLayoutProfile(name = controls.profile.name)
+                controls.profile = def
+                engine.controls.save(def)
+            })
+            addView(barBtn("Save & Done", accent = true) {
+                engine.controls.save(controls.profile)
+                controls.editMode = false
+                hudEditBar.visibility = View.GONE
+            })
+        }
+    }
+
+    private fun showSwitchLayoutDialog() {
+        val profiles = engine.controls.listProfiles()
+        val currentIdx = profiles.indexOf(controls.profile.name).coerceAtLeast(0)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Switch Control Layout")
+            .setSingleChoiceItems(profiles.toTypedArray(), currentIdx) { dialog, which ->
+                val chosen = profiles[which]
+                val loaded = engine.controls.load(chosen).copy(
+                    sensitivity = controls.profile.sensitivity,
+                    opacity = controls.profile.opacity,
+                    scale = controls.profile.scale,
+                    showHotbar = controls.profile.showHotbar,
+                )
+                controls.profile = loaded
+                CoroutineScope(Dispatchers.IO).launch { container.settings.setControlLayout(chosen) }
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showInGameFileManager(dir: File) {
+        val rootDir = LauncherPaths(this).gameRoot
+        val entries = dir.listFiles()
+            ?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
+            .orEmpty()
+        val labels = entries.map { f ->
+            if (f.isDirectory) "[DIR] ${f.name}/" else "${f.name} (${f.length() / 1024} KB)"
+        }.toTypedArray()
+
+        val builder = android.app.AlertDialog.Builder(this)
+            .setTitle(dir.name.ifEmpty { "Game Files" })
+        if (entries.isEmpty()) {
+            builder.setMessage("Empty folder:\n${dir.absolutePath}")
+        } else {
+            builder.setItems(labels) { _, which ->
+                val f = entries[which]
+                if (f.isDirectory) {
+                    showInGameFileManager(f)
+                } else {
+                    val preview = if (f.length() <= 256 * 1024 && f.extension.lowercase() in setOf("txt", "log", "json", "cfg", "toml", "properties", "yml")) {
+                        runCatching { f.readText().take(4000) }.getOrElse { f.absolutePath }
+                    } else {
+                        "Path: ${f.absolutePath}\nSize: ${f.length()} bytes"
+                    }
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle(f.name)
+                        .setMessage(preview)
+                        .setPositiveButton("Back") { _, _ -> showInGameFileManager(dir) }
+                        .setNeutralButton("Delete") { _, _ ->
+                            f.delete()
+                            showInGameFileManager(dir)
+                        }
+                        .show()
+                }
+            }
+        }
+        if (dir.canonicalPath != rootDir.canonicalPath && dir.parentFile != null) {
+            builder.setNeutralButton("Up") { _, _ -> showInGameFileManager(dir.parentFile ?: rootDir) }
+        }
+        builder.setNegativeButton("Main Dir") { _, _ -> showInGameFileManager(rootDir) }
+        builder.setPositiveButton("Close", null)
+        builder.show()
     }
 
     private val watchdog = object : Runnable {

@@ -30,4 +30,17 @@ class ControlLayoutStore(private val paths: EnginePaths) {
             .orEmpty()
         return if ("default" in files) files else listOf("default") + files
     }
+
+    fun delete(profileName: String): Boolean {
+        if (profileName == "default") return false
+        val file = paths.controlProfileFile(profileName)
+        return file.isFile && file.delete()
+    }
+
+    fun duplicate(fromName: String, toName: String): ControlLayoutProfile {
+        val safeName = toName.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").ifEmpty { "custom" }
+        val copied = load(fromName).copy(name = safeName)
+        save(copied)
+        return copied
+    }
 }

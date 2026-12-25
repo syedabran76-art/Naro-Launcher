@@ -55,6 +55,9 @@ class TouchControlsView(
     private var dragButton: ActiveButton? = null
     private var dragOffsetX = 0f
     private var dragOffsetY = 0f
+    var selectedButtonId: String? = null
+        set(value) { field = value; invalidate() }
+    var onButtonSelected: ((ControlButtonSpec?) -> Unit)? = null
 
     // Zalith-style 8-way virtual joystick & virtual mouse pointer state
     private var joyCenterX = 0f
@@ -148,6 +151,7 @@ class TouchControlsView(
             val isOn = held.containsValue(b) ||
                 (act is ControlAction.ToggleKey && act.glfwKeycode in toggled)
             val paint = when {
+                editMode && b.spec.id == selectedButtonId -> pressedFill
                 editMode -> editFill
                 isOn -> pressedFill
                 else -> fill
@@ -406,7 +410,14 @@ class TouchControlsView(
         val y = ev.y
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                val hit = hitButton(x, y) ?: return true
+                val hit = hitButton(x, y)
+                if (hit == null) {
+                    selectedButtonId = null
+                    onButtonSelected?.invoke(null)
+                    return true
+                }
+                selectedButtonId = hit.spec.id
+                onButtonSelected?.invoke(hit.spec)
                 dragButton = hit
                 dragOffsetX = x - hit.rect.centerX()
                 dragOffsetY = y - hit.rect.centerY()

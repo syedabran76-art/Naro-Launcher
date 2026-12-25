@@ -36,6 +36,8 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
@@ -77,10 +79,12 @@ import com.narostudios.launcher.ui.components.ButtonKind
 import com.narostudios.launcher.ui.components.EmptyState
 import com.narostudios.launcher.ui.components.NaroButton
 import com.narostudios.launcher.ui.components.ScalingIconButton
+import com.narostudios.launcher.ui.controls.ControlLayoutsScreen
 import com.narostudios.launcher.ui.customize.CustomizeScreen
 import com.narostudios.launcher.ui.diag.DiagnosticsScreen
 import com.narostudios.launcher.ui.diag.SessionScreen
 import com.narostudios.launcher.ui.downloads.DownloadsScreen
+import com.narostudios.launcher.ui.files.FileManagerScreen
 import com.narostudios.launcher.ui.home.DownloadRow
 import com.narostudios.launcher.ui.home.HomeScreen
 import com.narostudios.launcher.ui.logs.LogsScreen
@@ -99,6 +103,8 @@ private enum class Dest(val label: String, val icon: ImageVector) {
     DOWNLOADS("Downloads", Icons.Rounded.Download),
     MODS("Mods", Icons.Rounded.Extension),
     ACCOUNTS("Accounts", Icons.Rounded.Person),
+    CONTROLS("Control Layouts", Icons.Rounded.Gamepad),
+    FILES("Main Directory", Icons.Rounded.FolderOpen),
     JAVA_RUNTIMES("Java", Icons.Rounded.Memory),
     RENDERERS("Renderers", Icons.Rounded.GraphicEq),
     LOGS("Logs", Icons.Rounded.Terminal),
@@ -262,12 +268,17 @@ private fun NaroMainContent(
                     onGoVersions = { onNavigate(Dest.VERSIONS) },
                     onGoProfiles = { onNavigate(Dest.ACCOUNTS) },
                     onGoSettings = { onNavigate(Dest.SETTINGS) },
+                    onGoControls = { onNavigate(Dest.CONTROLS) },
+                    onGoFiles = { onNavigate(Dest.FILES) },
+                    onGoLogs = { onNavigate(Dest.LOGS) },
                     onOpenSession = { onOpenOverlay("session:$it") },
                 )
                 Dest.VERSIONS -> VersionsScreen(container)
                 Dest.DOWNLOADS -> DownloadsScreen(container)
                 Dest.MODS -> ModsScreen(container)
                 Dest.ACCOUNTS -> CustomizeScreen(container)
+                Dest.CONTROLS -> ControlLayoutsScreen(container)
+                Dest.FILES -> FileManagerScreen(container)
                 Dest.JAVA_RUNTIMES -> JavaRuntimesScreen(container)
                 Dest.RENDERERS -> RenderersScreen(container)
                 Dest.LOGS -> LogsScreen(container, null) { onNavigate(Dest.HOME) }

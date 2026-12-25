@@ -160,6 +160,9 @@ fun HomeScreen(
     onGoVersions: () -> Unit,
     onGoProfiles: () -> Unit,
     onGoSettings: () -> Unit = {},
+    onGoControls: () -> Unit = {},
+    onGoFiles: () -> Unit = {},
+    onGoLogs: () -> Unit = {},
     onOpenSession: (String) -> Unit = {},
 ) {
     val vm = naroViewModel(container) { HomeViewModel(it) }
@@ -178,6 +181,9 @@ fun HomeScreen(
                     activeDownloads = active,
                     onGoVersions = onGoVersions,
                     onGoSettings = onGoSettings,
+                    onGoControls = onGoControls,
+                    onGoFiles = onGoFiles,
+                    onGoLogs = onGoLogs,
                     onOpenSession = onOpenSession,
                     onSelectInstance = vm::selectInstance,
                     onCancelDownload = vm::cancel,
@@ -218,6 +224,12 @@ fun HomeScreen(
                     )
                 }
                 item {
+                    SharedStorageBanner(container)
+                }
+                item {
+                    ZalithQuickActionsCard(container, onGoControls, onGoFiles, onGoLogs)
+                }
+                item {
                     EngineStatusCard(container, ui, onGoSettings)
                 }
                 item {
@@ -241,6 +253,9 @@ private fun ContentMenu(
     activeDownloads: List<DownloadEntity>,
     onGoVersions: () -> Unit,
     onGoSettings: () -> Unit,
+    onGoControls: () -> Unit,
+    onGoFiles: () -> Unit,
+    onGoLogs: () -> Unit,
     onOpenSession: (String) -> Unit,
     onSelectInstance: (String) -> Unit,
     onCancelDownload: (String) -> Unit,
@@ -252,6 +267,7 @@ private fun ContentMenu(
         contentPadding = PaddingValues(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { SharedStorageBanner(container) }
         item {
             if (ui.instance == null) {
                 Panel(Modifier.fillMaxWidth(), accent = Naro.Ember.copy(alpha = 0.5f)) {
@@ -305,6 +321,7 @@ private fun ContentMenu(
             }
         }
 
+        item { ZalithQuickActionsCard(container, onGoControls, onGoFiles, onGoLogs) }
         item { EngineStatusCard(container, ui, onGoSettings) }
         item { LastLaunchCard(container, onOpenSession) }
 
@@ -314,6 +331,91 @@ private fun ContentMenu(
                 DownloadRow(d, onCancel = { onCancelDownload(d.id) }, onClear = onClearDownloads)
             }
         }
+    }
+}
+
+@Composable
+private fun SharedStorageBanner(container: AppContainer) {
+    val hasAccess by produceState(initialValue = com.narostudios.launcher.core.LauncherPaths.hasAllFilesAccess(container.app)) {
+        while (true) {
+            val granted = com.narostudios.launcher.core.LauncherPaths.hasAllFilesAccess(container.app)
+            if (granted && !value) {
+                withContext(Dispatchers.IO) {
+                    com.narostudios.launcher.core.LauncherPaths.migrateLegacyToSharedIfNeeded(container.app)
+                }
+            }
+            value = granted
+            delay(1500)
+        }
+    }
+    if (!hasAccess) {
+        Banner(
+            text = "Grant All Files Access to store Minecraft in /storage/emulated/0/NaroLauncher (no root needed, survives APK uninstalls).",
+            tone = BannerTone.Info,
+            actionLabel = "Grant Access",
+            onAction = {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    runCatching {
+                        container.app.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                android.net.Uri.parse("package:${container.app.packageName}"),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ZalithQuickActionsCard(
+    container: AppContainer,
+    onGoControls: () -> Unit,
+    onGoFiles: () -> Unit,
+    onGoLogs: () -> Unit,
+) {
+    Panel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickActionRow("Manage Control Layouts", "Customize touch HUD buttons and profiles", onGoControls)
+            HorizontalDivider(color = Naro.Line.copy(alpha = 0.5f))
+            QuickActionRow(
+                "Open main directory",
+                container.paths.gameRoot.absolutePath,
+                onClick = {
+                    val opened = runCatching {
+                        container.app.startActivity(com.narostudios.launcher.core.NaroDocumentsProvider.openMainDirectoryIntent(container.app))
+                    }.isSuccess
+                    if (!opened) onGoFiles()
+                },
+                trailing = {
+                    NaroButton("Browse", onGoFiles, kind = ButtonKind.Quiet)
+                },
+            )
+            HorizontalDivider(color = Naro.Line.copy(alpha = 0.5f))
+            QuickActionRow("Share log files", "Inspect or export launch and crash logs", onGoLogs)
+        }
+    }
+}
+
+@Composable
+private fun QuickActionRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(Naro.CutSmall).clickable(onClick = onClick).padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = Naro.Paper)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Naro.PaperDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        trailing?.invoke()
     }
 }
 
