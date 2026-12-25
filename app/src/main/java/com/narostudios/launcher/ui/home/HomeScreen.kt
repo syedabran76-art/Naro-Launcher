@@ -246,9 +246,6 @@ fun HomeScreen(
                 item {
                     EngineStatusCard(container, ui, onGoSettings)
                 }
-                item {
-                    LastLaunchCard(container, onOpenSession)
-                }
                 if (active.isNotEmpty()) {
                     item { SectionLabel("Active tasks") }
                     items(active, key = { it.id }) { d ->
@@ -337,7 +334,6 @@ private fun ContentMenu(
 
         item { ZalithQuickActionsCard(container, onGoControls, onGoFiles, onGoLogs) }
         item { EngineStatusCard(container, ui, onGoSettings) }
-        item { LastLaunchCard(container, onOpenSession) }
 
         if (activeDownloads.isNotEmpty()) {
             item { SectionLabel("Active tasks") }
@@ -644,7 +640,7 @@ private fun ActionMenu(
                 is LaunchState.Failed -> Banner("Launch failed", st.message, BannerTone.Error) {
                     NaroButton("Dismiss", onDismissLaunch, kind = ButtonKind.Quiet)
                 }
-                is LaunchState.HandedOff -> Text("Game process started. Tracking stages.", color = Naro.Lichen, style = MaterialTheme.typography.labelSmall)
+                is LaunchState.HandedOff -> Unit
                 LaunchState.Idle -> Unit
             }
 

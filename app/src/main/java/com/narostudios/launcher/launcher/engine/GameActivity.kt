@@ -659,7 +659,27 @@ class GameActivity : ComponentActivity() {
         }
     }
 
+    private val terminateReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            if (intent?.action == GameForegroundService.ACTION_TERMINATE_BROADCAST) {
+                forceQuitAndLeave("Terminated from notification")
+            }
+        }
+    }
+    private var terminateReceiverRegistered = false
+
     private fun startEngine(holder: SurfaceHolder, w: Int, h: Int, appPlan: LaunchPlan) {
+        if (!terminateReceiverRegistered) {
+            val filter = android.content.IntentFilter(GameForegroundService.ACTION_TERMINATE_BROADCAST)
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(terminateReceiver, filter, RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(terminateReceiver, filter)
+            }
+            terminateReceiverRegistered = true
+        }
+        val gameLabel = sessionMeta?.let { "${it.instanceName} (${it.baseVersion})" } ?: "Minecraft"
+        GameForegroundService.start(this, gameLabel)
         val sessions = container.sessions
         val logFile = sessions.gameOutput(sessionId)
         val gameDir = LauncherPaths(this).instanceDir(instanceId)
@@ -891,6 +911,11 @@ class GameActivity : ComponentActivity() {
     override fun onDestroy() {
         ui.removeCallbacks(watchdog); watcher?.stop()
         engine.logger.removeListener(engineLogListener)
+        if (terminateReceiverRegistered) {
+            runCatching { unregisterReceiver(terminateReceiver) }
+            terminateReceiverRegistered = false
+        }
+        GameForegroundService.stop(this)
         engine.stopGame()
         super.onDestroy()
     }

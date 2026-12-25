@@ -66,6 +66,12 @@
         </provider>
 
         <service
+            android:name=".launcher.engine.GameForegroundService"
+            android:process=":game"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />

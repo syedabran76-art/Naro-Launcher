@@ -364,18 +364,18 @@ class TouchControlsView(
                             cursorViewX = x
                             cursorViewY = y
                             b.nativePushPointer(x * pointerScale, y * pointerScale)
-                            b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, true)
                             invalidate()
-                        } else if (grabbed && !profile.virtualMouseMode) {
+                        }
+                        if (profile.virtualMouseMode || !grabbed || grabbed) {
                             cancelLookLongPress()
                             val r = Runnable {
-                                if (lookPointer == id && grabbed && !lookMoved && !lookHeld) {
+                                if (lookPointer == id && !lookMoved && !lookHeld) {
                                     lookHeld = true
                                     b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, true)
                                 }
                             }
                             longPressRunnable = r
-                            postDelayed(r, 350L)
+                            postDelayed(r, 320L)
                         }
                     }
                 }
@@ -392,7 +392,10 @@ class TouchControlsView(
                         if (profile.virtualMouseMode) {
                             val dx = (x - lastX) * profile.sensitivity
                             val dy = (y - lastY) * profile.sensitivity
-                            if (abs(dx) + abs(dy) > 4 * d) lookMoved = true
+                            if (abs(dx) + abs(dy) > 4 * d) {
+                                lookMoved = true
+                                cancelLookLongPress()
+                            }
                             cursorViewX = (cursorViewX + dx).coerceIn(0f, width.toFloat().coerceAtLeast(1f))
                             cursorViewY = (cursorViewY + dy).coerceIn(0f, height.toFloat().coerceAtLeast(1f))
                             b.nativePushPointer(cursorViewX * pointerScale, cursorViewY * pointerScale)
@@ -406,6 +409,12 @@ class TouchControlsView(
                             }
                             b.nativePushLookDelta(dx, dy)
                         } else {
+                            val dx = x - lastX
+                            val dy = y - lastY
+                            if (abs(dx) + abs(dy) > 4 * d) {
+                                lookMoved = true
+                                cancelLookLongPress()
+                            }
                             cursorViewX = x
                             cursorViewY = y
                             b.nativePushPointer(x * pointerScale, y * pointerScale)
@@ -427,18 +436,18 @@ class TouchControlsView(
                 }
                 if (id == lookPointer) {
                     cancelLookLongPress()
-                    if (profile.virtualMouseMode) {
-                        if (!lookMoved) {
-                            b.nativePushPointer(cursorViewX * pointerScale, cursorViewY * pointerScale)
-                            b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, true)
-                            b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, false)
-                        }
-                    } else if (!grabbed || lookHeld) {
+                    if (lookHeld) {
                         b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, false)
                     } else if (!lookMoved) {
+                        if (!grabbed || profile.virtualMouseMode) {
+                            b.nativePushPointer(cursorViewX * pointerScale, cursorViewY * pointerScale)
+                        }
                         b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, true)
-                        b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, false)
+                        postDelayed({
+                            bridgeProvider()?.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, false)
+                        }, 30L)
                     }
+                    lookHeld = false
                     lookPointer = -1
                 }
                 if (ev.actionMasked == MotionEvent.ACTION_CANCEL) {

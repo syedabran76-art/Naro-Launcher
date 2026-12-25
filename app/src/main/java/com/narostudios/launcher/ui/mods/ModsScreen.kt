@@ -187,19 +187,37 @@ class ModsViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     private suspend fun resolveDepsPreview(v: ModVersion, installedProjectIds: Set<String>): List<DependencyUi> {
+        val t = target.value ?: return emptyList()
         val out = LinkedHashMap<String, DependencyUi>()
-        for (d in v.dependencies) {
-            if (d.type != "required" && d.type != "optional") continue
-            val pid = d.projectId ?: continue
-            if (pid in out) continue
-            val title = runCatching { c.modrinth.project(pid).title }.getOrDefault(pid)
-            out[pid] = DependencyUi(
-                projectId = pid,
-                title = title,
-                required = d.type == "required",
-                alreadyInstalled = pid in installedProjectIds,
-            )
+        val visited = HashSet<String>()
+        suspend fun walk(ver: ModVersion, includeOptional: Boolean) {
+            for (d in ver.dependencies) {
+                val isReq = d.type == "required"
+                val isOpt = d.type == "optional" && includeOptional
+                if (!isReq && !isOpt) continue
+                val depVer = when {
+                    d.versionId != null -> runCatching { c.modrinth.version(d.versionId) }.getOrNull()
+                    d.projectId != null -> runCatching {
+                        ModCompat.pickBest(c.modrinth.versions(d.projectId, t.version.baseVersion, t.version.loader), t.version.baseVersion, t.version.loader)
+                    }.getOrNull()
+                    else -> null
+                }
+                val pid = depVer?.projectId ?: d.projectId ?: continue
+                if (pid !in out) {
+                    val title = runCatching { c.modrinth.project(pid).title }.getOrDefault(pid)
+                    out[pid] = DependencyUi(
+                        projectId = pid,
+                        title = title,
+                        required = isReq,
+                        alreadyInstalled = pid in installedProjectIds,
+                    )
+                }
+                if (isReq && depVer != null && visited.add(pid)) {
+                    walk(depVer, includeOptional = false)
+                }
+            }
         }
+        walk(v, includeOptional = true)
         return out.values.toList()
     }
 
