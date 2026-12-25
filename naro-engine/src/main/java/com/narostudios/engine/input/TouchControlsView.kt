@@ -182,11 +182,27 @@ class TouchControlsView(
         }
     }
 
+    var onOpenKeyboard: (() -> Unit)? = null
+
+    private val cursorPath = android.graphics.Path()
+
     private fun drawVirtualCursor(c: Canvas) {
         if (!cursorInitialized) return
-        val r = 6f * d
-        c.drawCircle(cursorViewX, cursorViewY, r, cursorPaint)
-        c.drawCircle(cursorViewX, cursorViewY, r, cursorBorder)
+        val s = 14f * d
+        cursorPath.reset()
+        cursorPath.moveTo(cursorViewX, cursorViewY)
+        cursorPath.lineTo(cursorViewX, cursorViewY + s)
+        cursorPath.lineTo(cursorViewX + s * 0.28f, cursorViewY + s * 0.74f)
+        cursorPath.lineTo(cursorViewX + s * 0.52f, cursorViewY + s * 1.12f)
+        cursorPath.lineTo(cursorViewX + s * 0.68f, cursorViewY + s * 1.03f)
+        cursorPath.lineTo(cursorViewX + s * 0.44f, cursorViewY + s * 0.66f)
+        cursorPath.lineTo(cursorViewX + s * 0.76f, cursorViewY + s * 0.64f)
+        cursorPath.close()
+        cursorPaint.color = 0xFF101010.toInt()
+        cursorBorder.color = 0xFFFFFFFF.toInt()
+        cursorBorder.strokeWidth = 1.6f * d
+        c.drawPath(cursorPath, cursorPaint)
+        c.drawPath(cursorPath, cursorBorder)
     }
 
     private fun hitButton(x: Float, y: Float): ActiveButton? =
@@ -201,6 +217,25 @@ class TouchControlsView(
     }
 
     private fun triggerAction(action: ControlAction, pressed: Boolean) {
+        when (action) {
+            ControlAction.ToggleHud -> {
+                if (pressed) controlsVisible = !controlsVisible
+                return
+            }
+            ControlAction.ToggleVirtualMouse -> {
+                if (pressed) {
+                    val updated = profile.copy(virtualMouseMode = !profile.virtualMouseMode)
+                    profile = updated
+                    onProfileChanged(updated)
+                }
+                return
+            }
+            ControlAction.OpenKeyboard -> {
+                if (pressed) onOpenKeyboard?.invoke()
+                return
+            }
+            else -> Unit
+        }
         val b = bridgeProvider() ?: return
         when (action) {
             is ControlAction.Key -> {
@@ -216,6 +251,7 @@ class TouchControlsView(
             }
             is ControlAction.MouseButton -> b.nativePushMouseButton(action.button, pressed)
             is ControlAction.Scroll -> if (pressed) b.nativePushScroll(0f, action.yDelta)
+            ControlAction.ToggleHud, ControlAction.ToggleVirtualMouse, ControlAction.OpenKeyboard -> Unit
         }
     }
 

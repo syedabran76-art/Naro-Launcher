@@ -15,6 +15,15 @@ sealed interface ControlAction {
 
     @Serializable
     data class Scroll(val yDelta: Float) : ControlAction
+
+    @Serializable
+    data object ToggleHud : ControlAction
+
+    @Serializable
+    data object ToggleVirtualMouse : ControlAction
+
+    @Serializable
+    data object OpenKeyboard : ControlAction
 }
 
 @Serializable
@@ -43,22 +52,33 @@ data class ControlLayoutProfile(
 ) {
     companion object {
         fun defaultButtons(): List<ControlButtonSpec> = listOf(
-            ControlButtonSpec("w", "W", ControlAction.Key(GlfwKeycodes.KEY_W), 0.13f, 0.62f),
-            ControlButtonSpec("a", "A", ControlAction.Key(GlfwKeycodes.KEY_A), 0.07f, 0.76f),
-            ControlButtonSpec("s", "S", ControlAction.Key(GlfwKeycodes.KEY_S), 0.13f, 0.76f),
-            ControlButtonSpec("d", "D", ControlAction.Key(GlfwKeycodes.KEY_D), 0.19f, 0.76f),
-            ControlButtonSpec("jump", "JUMP", ControlAction.Key(GlfwKeycodes.KEY_SPACE), 0.90f, 0.78f, 76f, 76f),
-            ControlButtonSpec("sneak", "SNEAK", ControlAction.ToggleKey(GlfwKeycodes.KEY_LEFT_SHIFT), 0.80f, 0.80f),
-            ControlButtonSpec("hit", "HIT", ControlAction.MouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT), 0.90f, 0.56f),
-            ControlButtonSpec("use", "USE", ControlAction.MouseButton(GlfwKeycodes.MOUSE_BUTTON_RIGHT), 0.80f, 0.56f),
-            ControlButtonSpec("inv", "INV", ControlAction.Key(GlfwKeycodes.KEY_E), 0.93f, 0.24f),
-            ControlButtonSpec("chat", "CHAT", ControlAction.Key(GlfwKeycodes.KEY_T), 0.85f, 0.24f),
-            ControlButtonSpec("esc", "ESC", ControlAction.Key(GlfwKeycodes.KEY_ESCAPE), 0.93f, 0.09f),
-            ControlButtonSpec("drop", "Q", ControlAction.Key(GlfwKeycodes.KEY_Q), 0.77f, 0.24f),
-            ControlButtonSpec("f3", "F3", ControlAction.Key(GlfwKeycodes.KEY_F3), 0.85f, 0.09f),
-            ControlButtonSpec("f5", "F5", ControlAction.Key(GlfwKeycodes.KEY_F5), 0.77f, 0.09f),
-            ControlButtonSpec("hot_prev", "◀", ControlAction.Scroll(1f), 0.44f, 0.90f, 48f, 44f),
-            ControlButtonSpec("hot_next", "▶", ControlAction.Scroll(-1f), 0.56f, 0.90f, 48f, 44f),
+            // Top-left utility grid (Zalith Launcher style)
+            ControlButtonSpec("esc", "ESC", ControlAction.Key(GlfwKeycodes.KEY_ESCAPE), 0.055f, 0.06f, 52f, 36f),
+            ControlButtonSpec("f3", "F3", ControlAction.Key(GlfwKeycodes.KEY_F3), 0.125f, 0.06f, 52f, 36f),
+            ControlButtonSpec("f5", "F5", ControlAction.Key(GlfwKeycodes.KEY_F5), 0.195f, 0.06f, 52f, 36f),
+            ControlButtonSpec("tab", "TAB", ControlAction.Key(GlfwKeycodes.KEY_TAB), 0.055f, 0.145f, 52f, 36f),
+            ControlButtonSpec("chat", "T", ControlAction.Key(GlfwKeycodes.KEY_T), 0.125f, 0.145f, 52f, 36f),
+            ControlButtonSpec("input", "Input", ControlAction.OpenKeyboard, 0.195f, 0.145f, 52f, 36f),
+            ControlButtonSpec("ctrl", "Ctrl", ControlAction.ToggleKey(GlfwKeycodes.KEY_LEFT_CONTROL), 0.09f, 0.25f, 56f, 34f),
+            ControlButtonSpec("alt", "Alt", ControlAction.ToggleKey(GlfwKeycodes.KEY_LEFT_ALT), 0.17f, 0.25f, 56f, 34f),
+
+            // Top-right HUD & Mouse toggles
+            ControlButtonSpec("gui", "GUI", ControlAction.ToggleHud, 0.84f, 0.06f, 56f, 36f),
+            ControlButtonSpec("mouse", "Mouse", ControlAction.ToggleVirtualMouse, 0.925f, 0.06f, 60f, 36f),
+
+            // Bottom-left movement D-pad (non-overlapping)
+            ControlButtonSpec("w", "W", ControlAction.Key(GlfwKeycodes.KEY_W), 0.135f, 0.61f, 50f, 50f),
+            ControlButtonSpec("a", "A", ControlAction.Key(GlfwKeycodes.KEY_A), 0.065f, 0.76f, 50f, 50f),
+            ControlButtonSpec("s", "S", ControlAction.Key(GlfwKeycodes.KEY_S), 0.135f, 0.76f, 50f, 50f),
+            ControlButtonSpec("d", "D", ControlAction.Key(GlfwKeycodes.KEY_D), 0.205f, 0.76f, 50f, 50f),
+
+            // Right-side combat & interaction cluster
+            ControlButtonSpec("inv", "INV", ControlAction.Key(GlfwKeycodes.KEY_E), 0.925f, 0.34f, 52f, 44f),
+            ControlButtonSpec("drop", "Q", ControlAction.Key(GlfwKeycodes.KEY_Q), 0.84f, 0.34f, 50f, 44f),
+            ControlButtonSpec("hit", "PRI", ControlAction.MouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT), 0.80f, 0.54f, 58f, 48f),
+            ControlButtonSpec("use", "SEC", ControlAction.MouseButton(GlfwKeycodes.MOUSE_BUTTON_RIGHT), 0.905f, 0.54f, 58f, 48f),
+            ControlButtonSpec("sneak", "SNEAK", ControlAction.ToggleKey(GlfwKeycodes.KEY_LEFT_SHIFT), 0.80f, 0.74f, 58f, 52f),
+            ControlButtonSpec("jump", "JUMP", ControlAction.Key(GlfwKeycodes.KEY_SPACE), 0.905f, 0.74f, 64f, 64f),
         )
     }
 }

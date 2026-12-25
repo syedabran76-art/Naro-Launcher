@@ -246,6 +246,11 @@ class GameActivity : ComponentActivity() {
         ).apply {
             profile = savedLayout
             pointerScale = resolutionScale
+            onOpenKeyboard = {
+                imeInputView.requestFocus()
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+                imm.showSoftInput(imeInputView, InputMethodManager.SHOW_IMPLICIT)
+            }
         }
         root.addView(controls, FrameLayout.LayoutParams(-1, -1))
 
@@ -261,20 +266,21 @@ class GameActivity : ComponentActivity() {
             setPadding(16, 8, 16, 8); setBackgroundColor(0x88000000.toInt())
             visibility = if (showPerfHud) View.VISIBLE else View.GONE
         }
-        root.addView(perfHud, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        root.addView(perfHud, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = 92
+        })
 
         val menuBtn = Button(this).apply {
-            text = "☰ NARO"
-            textSize = 11f
+            text = "⚙"
+            textSize = 16f
             isAllCaps = false
             setTextColor(Color.WHITE)
-            setBackgroundColor(0x88141A17.toInt())
-            setPadding(20, 8, 20, 8)
+            setBackgroundColor(0xAA181818.toInt())
+            setPadding(22, 4, 22, 4)
             setOnClickListener { toggleMenu() }
         }
-        root.addView(menuBtn, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
-            topMargin = 56
-            leftMargin = 16
+        root.addView(menuBtn, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = 10
         })
 
         val consoleView = ComposeView(this).apply {
@@ -309,7 +315,7 @@ class GameActivity : ComponentActivity() {
 
         menuOverlay = buildInGameMenu()
         menuOverlay.visibility = View.GONE
-        root.addView(menuOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        root.addView(menuOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
 
         hudEditBar = buildHudEditBar()
         hudEditBar.visibility = View.GONE
@@ -366,16 +372,40 @@ class GameActivity : ComponentActivity() {
 
     private fun buildInGameMenu(): LinearLayout {
         fun mkBtn(label: String, onClick: () -> Unit) = Button(this).apply {
-            text = label; isAllCaps = false; setTextColor(Color.WHITE); setBackgroundColor(0xFF1F2823.toInt())
+            text = label; isAllCaps = false; setTextColor(Color.WHITE); setBackgroundColor(0xFF282828.toInt())
+            textSize = 13f
+            setPadding(24, 12, 24, 12)
             setOnClickListener { onClick() }
         }
-        return LinearLayout(this).apply {
+        val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xEE101513.toInt())
-            setPadding(28, 24, 28, 24)
+            setPadding(20, 18, 20, 18)
             addView(TextView(this@GameActivity).apply {
-                text = "NARO ENGINE · Quick Menu"
-                setTextColor(0xFFFF7A3D.toInt()); textSize = 15f; setTypeface(null, Typeface.BOLD)
+                text = "Game Menu"
+                gravity = Gravity.CENTER_HORIZONTAL
+                setTextColor(Color.WHITE); textSize = 15f; setTypeface(null, Typeface.BOLD)
+                setPadding(0, 0, 0, 12)
+            })
+            addView(TextView(this@GameActivity).apply {
+                text = "Debug"
+                setTextColor(Color.LTGRAY); textSize = 12f; setTypeface(null, Typeface.BOLD)
+                setPadding(0, 4, 0, 6)
+            })
+            addView(mkBtn("Force Close") {
+                forceQuitAndLeave("Terminated by user from Game Menu")
+            })
+            addView(mkBtn("Log Output") {
+                consoleMinimized = false
+                toggleMenu()
+            })
+            addView(mkBtn("Send Custom Key Code") {
+                toggleMenu()
+                showCustomKeyDialog()
+            })
+            addView(TextView(this@GameActivity).apply {
+                text = "Controls & HUD"
+                setTextColor(Color.LTGRAY); textSize = 12f; setTypeface(null, Typeface.BOLD)
+                setPadding(0, 12, 0, 6)
             })
             addView(mkBtn("Toggle Touch Controls") {
                 controls.controlsVisible = !controls.controlsVisible; toggleMenu()
@@ -406,15 +436,6 @@ class GameActivity : ComponentActivity() {
                 val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
                 imm.showSoftInput(imeInputView, InputMethodManager.SHOW_IMPLICIT)
             })
-            addView(LinearLayout(this@GameActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                listOf("F3" to GlfwKeycodes.KEY_F3, "F5" to GlfwKeycodes.KEY_F5, "Tab" to GlfwKeycodes.KEY_TAB, "Esc" to GlfwKeycodes.KEY_ESCAPE).forEach { (lbl, code) ->
-                    addView(mkBtn(lbl) {
-                        engine.launchPipeline.inputBridge()?.let { b -> b.nativePushKey(code, 0, true); b.nativePushKey(code, 0, false) }
-                        toggleMenu()
-                    })
-                }
-            })
             addView(TextView(this@GameActivity).apply { text = "Touch Sensitivity"; setTextColor(Color.LTGRAY); textSize = 11f })
             addView(SeekBar(this@GameActivity).apply {
                 max = 280
@@ -432,7 +453,7 @@ class GameActivity : ComponentActivity() {
                 })
             })
             addView(CheckBox(this@GameActivity).apply {
-                text = "Show Performance HUD"
+                text = "Real-time Memory Info Display"
                 setTextColor(Color.WHITE)
                 isChecked = showPerfHud
                 setOnCheckedChangeListener { _, checked ->
@@ -451,7 +472,7 @@ class GameActivity : ComponentActivity() {
                 }
             })
             addView(CheckBox(this@GameActivity).apply {
-                text = "Virtual Mouse Trackpad"
+                text = "Virtual Mouse Pointer"
                 setTextColor(Color.WHITE)
                 isChecked = controls.profile.virtualMouseMode
                 setOnCheckedChangeListener { _, checked ->
@@ -460,11 +481,42 @@ class GameActivity : ComponentActivity() {
                     engine.controls.save(updated)
                 }
             })
-            addView(mkBtn("Force Quit Game") {
-                forceQuitAndLeave("Terminated by user from NARO quick menu")
-            })
             addView(mkBtn("Resume Game") { toggleMenu() })
         }
+        val scroll = android.widget.ScrollView(this).apply {
+            addView(inner)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xEE181818.toInt())
+            addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+    }
+
+    private fun showCustomKeyDialog() {
+        val keys = listOf(
+            "ESC" to GlfwKeycodes.KEY_ESCAPE,
+            "F1 (Hide HUD)" to GlfwKeycodes.KEY_F1,
+            "F2 (Screenshot)" to GlfwKeycodes.KEY_F2,
+            "F3 (Debug)" to GlfwKeycodes.KEY_F3,
+            "F5 (Perspective)" to GlfwKeycodes.KEY_F5,
+            "F11 (Fullscreen)" to GlfwKeycodes.KEY_F11,
+            "TAB" to GlfwKeycodes.KEY_TAB,
+            "T (Chat)" to GlfwKeycodes.KEY_T,
+            "E (Inventory)" to GlfwKeycodes.KEY_E,
+            "Q (Drop)" to GlfwKeycodes.KEY_Q,
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Send Custom Key Code")
+            .setItems(keys.map { it.first }.toTypedArray()) { _, which ->
+                val code = keys[which].second
+                engine.launchPipeline.inputBridge()?.let { b ->
+                    b.nativePushKey(code, 0, true)
+                    b.nativePushKey(code, 0, false)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun buildHudEditBar(): LinearLayout {
@@ -821,6 +873,15 @@ class GameActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyImmersiveSystemBars()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveSystemBars()
+    }
+
+    private fun applyImmersiveSystemBars() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
