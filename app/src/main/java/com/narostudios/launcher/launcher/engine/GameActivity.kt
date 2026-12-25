@@ -169,7 +169,7 @@ class GameActivity : ComponentActivity() {
         NaroLog.i("Game", "GameActivity created in process ${Process.myPid()} for session $sid")
 
         val planFile = File(planPath)
-        if (!planFile.isFile && (savedInstanceState != null || container.sessions.state(sid).status != SessionStatus.RUNNING)) {
+        if (!planFile.isFile && (savedInstanceState != null || container.sessions.result(sid) != null)) {
             NaroLog.i("Game", "Skipping GameActivity restart for already-finished session $sid")
             finish()
             return
