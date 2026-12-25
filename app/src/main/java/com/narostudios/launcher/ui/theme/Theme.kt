@@ -14,20 +14,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * NARO Material Design 3 palette aligned with Zalith Launcher 2's warm dark surface system
- * and NARO Ember orange accent.
+ * NARO Material Design 3 neutral black & white palette aligned with Zalith Launcher.
  */
 object Naro {
-    val Ink = Color(0xFF141110)
-    val Panel = Color(0xFF1F1A18)
-    val PanelHigh = Color(0xFF29221F)
-    val PanelHighest = Color(0xFF352C28)
-    val Line = Color(0xFF3F3430)
-    val Paper = Color(0xFFF6EFEA)
-    val PaperDim = Color(0xFFB5A69E)
-    val Ember = Color(0xFFFF8A5B)
-    val EmberContainer = Color(0xFF5D2D1B)
-    val EmberDeep = Color(0xFFC4502B)
+    val Ink = Color(0xFF121212)
+    val Panel = Color(0xFF1E1E1E)
+    val PanelHigh = Color(0xFF282828)
+    val PanelHighest = Color(0xFF333333)
+    val Line = Color(0xFF383838)
+    val Paper = Color(0xFFF5F5F5)
+    val PaperDim = Color(0xFFA8A8A8)
+    val Ember = Color(0xFFFFFFFF)
+    val EmberContainer = Color(0xFF2E2E2E)
+    val EmberDeep = Color(0xFF3A3A3A)
     val Lichen = Color(0xFF6DD49A)
     val Amber = Color(0xFFF0BE4D)
     val Rust = Color(0xFFFF7262)
@@ -40,13 +39,13 @@ object Naro {
 
 private val scheme = darkColorScheme(
     primary = Naro.Ember,
-    onPrimary = Color(0xFF3B1204),
+    onPrimary = Color(0xFF121212),
     primaryContainer = Naro.EmberDeep,
     onPrimaryContainer = Color(0xFFFFFFFF),
-    secondary = Naro.Ember,
-    onSecondary = Color(0xFF3B1204),
+    secondary = Color(0xFFE0E0E0),
+    onSecondary = Color(0xFF121212),
     secondaryContainer = Naro.EmberContainer,
-    onSecondaryContainer = Color(0xFFFFD8C9),
+    onSecondaryContainer = Color(0xFFF5F5F5),
     tertiary = Naro.Lichen,
     onTertiary = Color(0xFF062917),
     background = Naro.Ink,
@@ -55,12 +54,12 @@ private val scheme = darkColorScheme(
     onSurface = Naro.Paper,
     surfaceVariant = Naro.PanelHigh,
     onSurfaceVariant = Naro.PaperDim,
-    surfaceContainerLow = Color(0xFF191513),
+    surfaceContainerLow = Color(0xFF171717),
     surfaceContainer = Naro.Panel,
     surfaceContainerHigh = Naro.PanelHigh,
     surfaceContainerHighest = Naro.PanelHighest,
     outline = Naro.Line,
-    outlineVariant = Color(0xFF2E2623),
+    outlineVariant = Color(0xFF2A2A2A),
     error = Naro.Rust,
     onError = Color(0xFF3C0804),
 )

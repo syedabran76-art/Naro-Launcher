@@ -337,15 +337,11 @@ private fun ZalithTopBar(
                     Icon(Icons.Rounded.Home, contentDescription = "Home", tint = Naro.Ember, modifier = Modifier.size(18.dp))
                 }
             } else {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(Naro.CutSmall)
-                        .background(Naro.EmberDeep),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("N", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black, color = Color.White)
-                }
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.narostudios.launcher.R.drawable.naro_logo),
+                    contentDescription = "NARO Logo",
+                    modifier = Modifier.size(30.dp).clip(Naro.CutSmall),
+                )
             }
 
             Column(Modifier.weight(1f)) {
