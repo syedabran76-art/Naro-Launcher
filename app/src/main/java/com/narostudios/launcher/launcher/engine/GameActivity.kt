@@ -247,7 +247,7 @@ class GameActivity : ComponentActivity() {
                     started = true
                     startEngine(holder, scaledW, scaledH, decodedPlan)
                 } else {
-                    engine.launchPipeline.resizeSurface(scaledW, scaledH)
+                    engine.launchPipeline.inputBridge()?.nativeAttachSurface(holder.surface, scaledW, scaledH)
                 }
             }
             override fun surfaceDestroyed(holder: SurfaceHolder) {
