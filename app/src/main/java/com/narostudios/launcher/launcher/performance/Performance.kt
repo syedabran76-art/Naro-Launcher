@@ -70,6 +70,7 @@ object PerformanceProfiles {
         if (javaMajor >= 17) {
             add("-XX:+UseG1GC")
             add("-XX:+ParallelRefProcEnabled")
+            add("-XX:+UseStringDeduplication")
             add("-XX:MaxGCPauseMillis=50")
             add("-XX:+UnlockExperimentalVMOptions")
             add("-XX:G1NewSizePercent=20")
@@ -77,9 +78,13 @@ object PerformanceProfiles {
             add("-XX:G1HeapRegionSize=16M")
             add("-XX:G1ReservePercent=15")
             add("-XX:G1HeapWastePercent=5")
+            add("-XX:G1MixedGCCountTarget=4")
+            add("-XX:InitiatingHeapOccupancyPercent=15")
+            add("-XX:ReservedCodeCacheSize=256m")
         } else {
             add("-XX:+UseSerialGC")
         }
+        add("-Djava.net.preferIPv4Stack=true")
         add("-Dfile.encoding=UTF-8")
         add("-Djava.awt.headless=true")
         if (javaMajor >= 11) add("-XX:-UsePerfData")
@@ -106,6 +111,6 @@ object SuggestedMods {
         SuggestedMod("ferrite-core", "Reduces memory use."),
         SuggestedMod("modernfix", "Cuts startup time and memory."),
         SuggestedMod("entityculling", "Skips rendering hidden entities."),
-        SuggestedMod("sodium", "Rendering engine rewrite.", "Needs desktop-class OpenGL; may not start under mobile GL translation."),
+        SuggestedMod("sodium", "Rendering engine rewrite.", "Works best with MobileGlues or OpenGL 3.2+ renderers."),
     )
 }

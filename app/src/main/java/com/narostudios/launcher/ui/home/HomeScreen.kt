@@ -24,8 +24,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -389,11 +392,17 @@ private fun ZalithQuickActionsCard(
 ) {
     Panel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            QuickActionRow("Manage Control Layouts", "Customize touch HUD buttons and profiles", onGoControls)
+            QuickActionRow(
+                icon = Icons.Rounded.Gamepad,
+                title = "Manage Control Layouts",
+                subtitle = "Customize touch HUD buttons and profiles",
+                onClick = onGoControls,
+            )
             HorizontalDivider(color = Naro.Line.copy(alpha = 0.5f))
             QuickActionRow(
-                "Open main directory",
-                container.paths.gameRoot.absolutePath,
+                icon = Icons.Rounded.FolderOpen,
+                title = "Open main directory",
+                subtitle = container.paths.gameRoot.absolutePath,
                 onClick = {
                     val opened = runCatching {
                         container.app.startActivity(com.narostudios.launcher.core.NaroDocumentsProvider.openMainDirectoryIntent(container.app))
@@ -405,13 +414,19 @@ private fun ZalithQuickActionsCard(
                 },
             )
             HorizontalDivider(color = Naro.Line.copy(alpha = 0.5f))
-            QuickActionRow("Share log files", "Inspect or export launch and crash logs", onGoLogs)
+            QuickActionRow(
+                icon = Icons.Rounded.Share,
+                title = "Share log files",
+                subtitle = "Inspect or export launch and crash logs",
+                onClick = onGoLogs,
+            )
         }
     }
 }
 
 @Composable
 private fun QuickActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
@@ -420,8 +435,9 @@ private fun QuickActionRow(
     Row(
         modifier = Modifier.fillMaxWidth().clip(Naro.CutSmall).clickable(onClick = onClick).padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Icon(icon, contentDescription = null, tint = Naro.Paper, modifier = Modifier.size(22.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = Naro.Paper)
             Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Naro.PaperDim, maxLines = 1, overflow = TextOverflow.Ellipsis)

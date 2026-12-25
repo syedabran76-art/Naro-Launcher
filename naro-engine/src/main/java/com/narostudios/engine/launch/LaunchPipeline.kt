@@ -257,8 +257,13 @@ class LaunchPipeline(
         nb.nativeSetEnv("LIBGL_NOERROR", "1")
         nb.nativeSetEnv("LIBGL_NOINTOVLHACK", "1")
         nb.nativeSetEnv("LIBGL_NORMALIZE", "1")
+        nb.nativeSetEnv("LIBGL_SILENTSTUB", "1")
+        nb.nativeSetEnv("LIBGL_VSYNC", "0")
         nb.nativeSetEnv("FORCE_VSYNC", "false")
+        nb.nativeSetEnv("vblank_mode", "0")
+        nb.nativeSetEnv("MESA_NO_ERROR", "1")
         nb.nativeSetEnv("MESA_GLSL_CACHE_DIR", context.cacheDir.absolutePath)
+        nb.nativeSetEnv("MESA_SHADER_CACHE_DIR", context.cacheDir.absolutePath)
         if (eglLib != null) {
             nb.nativeSetEnv("NARO_EGL_LIB", eglLib.absolutePath)
         }
