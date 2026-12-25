@@ -20,6 +20,17 @@ class TouchControlsView(
 ) : View(context) {
 
     @Volatile var grabbed = false
+        set(value) {
+            if (field != value) {
+                field = value
+                if (!value && width > 0 && height > 0 && !cursorInitialized) {
+                    cursorViewX = width / 2f
+                    cursorViewY = height / 2f
+                    cursorInitialized = true
+                }
+                postInvalidate()
+            }
+        }
     var controlsVisible = true
         set(value) { field = value; invalidate() }
     var editMode = false
