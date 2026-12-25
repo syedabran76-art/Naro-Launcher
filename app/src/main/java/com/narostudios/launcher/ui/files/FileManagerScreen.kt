@@ -90,7 +90,7 @@ fun FileManagerScreen(container: AppContainer) {
                     } ?: error("Cannot read selected file")
                     dest.name
                 }
-                notice = BannerTone.Good to "Imported $imported into ${currentDir.name}"
+                notice = BannerTone.Info to "Imported $imported into ${currentDir.name}"
                 refreshTick++
             }
         }
@@ -105,10 +105,11 @@ fun FileManagerScreen(container: AppContainer) {
     Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!hasAllFiles) {
             Banner(
-                text = "Storage is currently app-scoped (${container.paths.gameRoot.absolutePath}). Grant All Files Access to use /storage/emulated/0/NaroLauncher without root.",
+                title = "All Files Access",
+                body = "Storage is currently app-scoped (${container.paths.gameRoot.absolutePath}). Grant All Files Access to use /storage/emulated/0/NaroLauncher without root.",
                 tone = BannerTone.Info,
-                actionLabel = "Grant Access",
-                onAction = {
+            ) {
+                NaroButton("Grant Access", {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         runCatching {
                             container.app.startActivity(
@@ -119,12 +120,14 @@ fun FileManagerScreen(container: AppContainer) {
                             )
                         }
                     }
-                },
-            )
+                }, kind = ButtonKind.Quiet)
+            }
         }
 
         notice?.let { (tone, msg) ->
-            Banner(msg, tone = tone, actionLabel = "Dismiss") { notice = null }
+            Banner(title = "Files", body = msg, tone = tone) {
+                NaroButton("Dismiss", { notice = null }, kind = ButtonKind.Quiet)
+            }
         }
 
         Panel(Modifier.fillMaxWidth()) {
@@ -151,7 +154,7 @@ fun FileManagerScreen(container: AppContainer) {
                             container.app.startActivity(NaroDocumentsProvider.openMainDirectoryIntent(container.app))
                         }.isSuccess
                         if (!ok) {
-                            notice = BannerTone.Warn to "No external DocumentsUI app handled the request; use this built-in file manager."
+                            notice = BannerTone.Warning to "No external DocumentsUI app handled the request; use this built-in file manager."
                         }
                     },
                     kind = ButtonKind.Quiet,

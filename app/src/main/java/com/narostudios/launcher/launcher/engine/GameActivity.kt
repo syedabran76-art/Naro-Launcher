@@ -495,11 +495,11 @@ class GameActivity : ComponentActivity() {
                 val btn = com.narostudios.engine.input.ControlButtonSpec(
                     id = "btn_f3_${System.currentTimeMillis()}",
                     label = "F3",
+                    action = com.narostudios.engine.input.ControlAction.Key(GlfwKeycodes.KEY_F3),
                     normX = 0.5f,
                     normY = 0.25f,
-                    widthDp = 52,
-                    heightDp = 42,
-                    action = com.narostudios.engine.input.ControlAction.Key(GlfwKeycodes.KEY_F3),
+                    widthDp = 52f,
+                    heightDp = 42f,
                 )
                 val updated = controls.profile.copy(buttons = controls.profile.buttons + btn)
                 controls.profile = updated

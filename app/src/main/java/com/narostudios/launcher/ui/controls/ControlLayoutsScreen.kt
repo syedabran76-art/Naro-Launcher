@@ -90,7 +90,7 @@ fun ControlLayoutsScreen(container: AppContainer) {
                             val copied = store.duplicate(editingName, "${editingName}_copy")
                             editingName = copied.name
                             listTick++
-                            notice = BannerTone.Good to "Created ${copied.name}"
+                            notice = BannerTone.Info to "Created ${copied.name}"
                         },
                         kind = ButtonKind.Quiet,
                         icon = Icons.Rounded.ContentCopy,
@@ -137,7 +137,7 @@ fun ControlLayoutsScreen(container: AppContainer) {
                         scope.launch {
                             store.save(profile)
                             container.settings.setControlLayout(editingName)
-                            notice = BannerTone.Good to "Set '$editingName' as active HUD layout"
+                            notice = BannerTone.Info to "Set '$editingName' as active HUD layout"
                         }
                     },
                     icon = Icons.Rounded.Check,
@@ -149,7 +149,9 @@ fun ControlLayoutsScreen(container: AppContainer) {
         // Right: Visual HUD editor
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             notice?.let { (tone, msg) ->
-                Banner(msg, tone = tone, actionLabel = "OK") { notice = null }
+                Banner(title = "Control Layout", body = msg, tone = tone) {
+                    NaroButton("OK", { notice = null }, kind = ButtonKind.Quiet)
+                }
             }
 
             // Editor toolbar
@@ -177,7 +179,7 @@ fun ControlLayoutsScreen(container: AppContainer) {
                     }, kind = ButtonKind.Quiet, icon = Icons.Rounded.RestartAlt)
                     NaroButton("Save", {
                         store.save(profile)
-                        notice = BannerTone.Good to "Saved layout '$editingName'"
+                        notice = BannerTone.Info to "Saved layout '$editingName'"
                     }, icon = Icons.Rounded.Save)
                 }
             }
@@ -225,9 +227,9 @@ fun ControlLayoutsScreen(container: AppContainer) {
                         Text("Button: ${selectedSpec.label}", color = Naro.Paper, style = MaterialTheme.typography.labelLarge)
                         Text("Size", color = Naro.PaperDim, style = MaterialTheme.typography.labelSmall)
                         Slider(
-                            value = selectedSpec.widthDp.toFloat(),
+                            value = selectedSpec.widthDp,
                             onValueChange = { newW ->
-                                val w = newW.toInt().coerceIn(36, 120)
+                                val w = newW.coerceIn(36f, 120f)
                                 profile = profile.copy(
                                     buttons = profile.buttons.map {
                                         if (it.id == selectedSpec.id) it.copy(widthDp = w, heightDp = w) else it
@@ -282,13 +284,13 @@ fun ControlLayoutsScreen(container: AppContainer) {
 
     if (addButtonOpen) {
         val presets = listOf(
-            ControlButtonSpec("btn_f3_${System.currentTimeMillis()}", "F3", 0.5f, 0.25f, 52, 42, ControlAction.Key(GlfwKeycodes.KEY_F3)),
-            ControlButtonSpec("btn_f5_${System.currentTimeMillis()}", "F5", 0.58f, 0.25f, 52, 42, ControlAction.Key(GlfwKeycodes.KEY_F5)),
-            ControlButtonSpec("btn_tab_${System.currentTimeMillis()}", "Tab", 0.42f, 0.25f, 56, 42, ControlAction.Key(GlfwKeycodes.KEY_TAB)),
-            ControlButtonSpec("btn_drop_${System.currentTimeMillis()}", "Drop", 0.72f, 0.45f, 56, 46, ControlAction.Key(GlfwKeycodes.KEY_Q)),
-            ControlButtonSpec("btn_swap_${System.currentTimeMillis()}", "Offhand", 0.64f, 0.45f, 64, 46, ControlAction.Key(GlfwKeycodes.KEY_F)),
-            ControlButtonSpec("btn_chat_${System.currentTimeMillis()}", "Chat", 0.5f, 0.16f, 56, 42, ControlAction.Key(GlfwKeycodes.KEY_T)),
-            ControlButtonSpec("btn_mouse_${System.currentTimeMillis()}", "Mouse", 0.35f, 0.16f, 64, 42, ControlAction.ToggleVirtualMouse),
+            ControlButtonSpec("btn_f3_${System.currentTimeMillis()}", "F3", ControlAction.Key(GlfwKeycodes.KEY_F3), 0.5f, 0.25f, 52f, 42f),
+            ControlButtonSpec("btn_f5_${System.currentTimeMillis()}", "F5", ControlAction.Key(GlfwKeycodes.KEY_F5), 0.58f, 0.25f, 52f, 42f),
+            ControlButtonSpec("btn_tab_${System.currentTimeMillis()}", "Tab", ControlAction.Key(GlfwKeycodes.KEY_TAB), 0.42f, 0.25f, 56f, 42f),
+            ControlButtonSpec("btn_drop_${System.currentTimeMillis()}", "Drop", ControlAction.Key(GlfwKeycodes.KEY_Q), 0.72f, 0.45f, 56f, 46f),
+            ControlButtonSpec("btn_swap_${System.currentTimeMillis()}", "Offhand", ControlAction.Key(GlfwKeycodes.KEY_F), 0.64f, 0.45f, 64f, 46f),
+            ControlButtonSpec("btn_chat_${System.currentTimeMillis()}", "Chat", ControlAction.Key(GlfwKeycodes.KEY_T), 0.5f, 0.16f, 56f, 42f),
+            ControlButtonSpec("btn_esc_${System.currentTimeMillis()}", "Esc", ControlAction.Key(GlfwKeycodes.KEY_ESCAPE), 0.35f, 0.16f, 56f, 42f),
         )
         AlertDialog(
             onDismissRequest = { addButtonOpen = false },

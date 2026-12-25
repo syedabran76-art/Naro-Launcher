@@ -350,10 +350,11 @@ private fun SharedStorageBanner(container: AppContainer) {
     }
     if (!hasAccess) {
         Banner(
-            text = "Grant All Files Access to store Minecraft in /storage/emulated/0/NaroLauncher (no root needed, survives APK uninstalls).",
+            title = "Shared Storage",
+            body = "Grant All Files Access to store Minecraft in /storage/emulated/0/NaroLauncher (no root needed, survives APK uninstalls).",
             tone = BannerTone.Info,
-            actionLabel = "Grant Access",
-            onAction = {
+        ) {
+            NaroButton("Grant Access", {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                     runCatching {
                         container.app.startActivity(
@@ -364,8 +365,8 @@ private fun SharedStorageBanner(container: AppContainer) {
                         )
                     }
                 }
-            },
-        )
+            }, kind = ButtonKind.Quiet)
+        }
     }
 }
 
