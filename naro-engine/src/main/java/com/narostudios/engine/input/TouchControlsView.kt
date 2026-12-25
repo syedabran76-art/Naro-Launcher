@@ -159,7 +159,7 @@ class TouchControlsView(
     var pointerScale: Float = 1.0f
     private var longPressRunnable: Runnable? = null
 
-    private fun cancelLongPress() {
+    private fun cancelLookLongPress() {
         longPressRunnable?.let { removeCallbacks(it) }
         longPressRunnable = null
     }
@@ -199,7 +199,7 @@ class TouchControlsView(
                             b.nativePushPointer(x * pointerScale, y * pointerScale)
                             b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, true)
                         } else {
-                            cancelLongPress()
+                            cancelLookLongPress()
                             val r = Runnable {
                                 if (lookPointer == id && grabbed && !lookMoved && !lookHeld) {
                                     lookHeld = true
@@ -222,7 +222,7 @@ class TouchControlsView(
                             val dy = (y - lastY) * profile.sensitivity
                             if (abs(dx) + abs(dy) > 4 * d) {
                                 lookMoved = true
-                                cancelLongPress()
+                                cancelLookLongPress()
                             }
                             b.nativePushLookDelta(dx, dy)
                         } else {
@@ -239,7 +239,7 @@ class TouchControlsView(
                     invalidate()
                 }
                 if (id == lookPointer) {
-                    cancelLongPress()
+                    cancelLookLongPress()
                     if (!grabbed || lookHeld) {
                         b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, false)
                     } else if (!lookMoved) {
