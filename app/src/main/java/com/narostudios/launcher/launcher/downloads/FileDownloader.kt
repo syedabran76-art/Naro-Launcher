@@ -50,25 +50,37 @@ class FileDownloader(private val client: OkHttpClient, private val attempts: Int
     private suspend fun attemptOnce(url: String, dest: File, checksums: Checksums, onBytes: (Long) -> Unit) {
         dest.parentFile?.mkdirs()
         val part = File(dest.path + ".part")
-        client.await(Request.Builder().url(url).build()).use { resp ->
+        val existing = if (part.isFile) part.length() else 0L
+        val reqBuilder = Request.Builder().url(url)
+        if (existing > 0L) {
+            reqBuilder.header("Range", "bytes=$existing-")
+        }
+        client.await(reqBuilder.build()).use { resp ->
+            if (resp.code == 416) {
+                part.delete()
+                throw NaroException.Network("HTTP 416 Range Not Satisfiable for $url; restarting from 0")
+            }
             if (!resp.isSuccessful) throw NaroException.Network("HTTP ${resp.code} for $url")
+            val append = resp.code == 206 && existing > 0L
+            if (append) {
+                onBytes(existing)
+            } else if (existing > 0L) {
+                // Server ignored Range and returned 200 OK; reset .part from 0
+                part.delete()
+            }
             val body = resp.body ?: throw NaroException.Network("Empty body for $url")
             withContext(Dispatchers.IO) {
-                try {
-                    body.byteStream().use { input ->
-                        part.outputStream().buffered().use { out ->
-                            val buf = ByteArray(64 * 1024)
-                            while (true) {
-                                ensureActive()
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                out.write(buf, 0, n)
-                                onBytes(n.toLong())
-                            }
+                body.byteStream().use { input ->
+                    java.io.FileOutputStream(part, append).buffered().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            ensureActive()
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            onBytes(n.toLong())
                         }
                     }
-                } catch (e: Exception) {
-                    part.delete(); throw e
                 }
             }
         }

@@ -56,6 +56,28 @@ class TouchControlsView(
     private var dragOffsetX = 0f
     private var dragOffsetY = 0f
 
+    // Zalith-style 8-way virtual joystick & virtual mouse pointer state
+    private var joyCenterX = 0f
+    private var joyCenterY = 0f
+    private var joyRadius = 0f
+    private var joyPointer = -1
+    private var joyKnobX = 0f
+    private var joyKnobY = 0f
+    private var joyW = false; private var joyA = false; private var joyS = false; private var joyD = false; private var joySprint = false
+
+    private var cursorViewX = 0f
+    private var cursorViewY = 0f
+    private var cursorInitialized = false
+    private val cursorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFFFFF.toInt()
+        style = Paint.Style.FILL
+    }
+    private val cursorBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF141816.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+    }
+
     init {
         rebuildButtons()
     }
@@ -63,6 +85,11 @@ class TouchControlsView(
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
         layoutButtons(w, h)
+        if (!cursorInitialized && w > 0 && h > 0) {
+            cursorViewX = w / 2f
+            cursorViewY = h / 2f
+            cursorInitialized = true
+        }
     }
 
     private fun rebuildButtons() {
@@ -80,6 +107,13 @@ class TouchControlsView(
             val cy = b.spec.normY * h
             b.rect.set(cx - bw / 2f, cy - bh / 2f, cx + bw / 2f, cy + bh / 2f)
         }
+        joyCenterX = 0.13f * w
+        joyCenterY = 0.72f * h
+        joyRadius = 62f * d * s
+        if (joyPointer == -1) {
+            joyKnobX = joyCenterX
+            joyKnobY = joyCenterY
+        }
         val slotW = 34 * d * s
         val slotH = 34 * d * s
         val gap = 3 * d
@@ -92,8 +126,14 @@ class TouchControlsView(
         }
     }
 
+    private fun isMovementButton(b: ActiveButton): Boolean =
+        profile.useVirtualJoystick && b.spec.id in setOf("w", "a", "s", "d")
+
     override fun onDraw(c: Canvas) {
-        if (!controlsVisible && !editMode) return
+        if (!controlsVisible && !editMode) {
+            if (!grabbed || profile.virtualMouseMode) drawVirtualCursor(c)
+            return
+        }
         val alpha = (profile.opacity * 255).toInt().coerceIn(25, 255)
         fill.color = (alpha shl 24) or 0x222624
         pressedFill.color = (alpha shl 24) or 0xFF7A3D
@@ -103,6 +143,7 @@ class TouchControlsView(
         textPaint.textSize = 12 * d * profile.scale
 
         for (b in activeButtons) {
+            if (isMovementButton(b)) continue
             val act = b.spec.action
             val isOn = held.containsValue(b) ||
                 (act is ControlAction.ToggleKey && act.glfwKeycode in toggled)
@@ -116,6 +157,14 @@ class TouchControlsView(
             c.drawText(b.spec.label, b.rect.centerX(), b.rect.centerY() + textPaint.textSize / 3f, textPaint)
         }
 
+        if (profile.useVirtualJoystick && !editMode && joyRadius > 0f) {
+            c.drawCircle(joyCenterX, joyCenterY, joyRadius, fill)
+            c.drawCircle(joyCenterX, joyCenterY, joyRadius, stroke)
+            val knobPaint = if (joyPointer != -1) pressedFill else fill
+            c.drawCircle(joyKnobX, joyKnobY, joyRadius * 0.42f, knobPaint)
+            c.drawCircle(joyKnobX, joyKnobY, joyRadius * 0.42f, stroke)
+        }
+
         if (profile.showHotbar && !editMode) {
             for (i in 0 until 9) {
                 val r = hotbarRects[i]
@@ -124,10 +173,20 @@ class TouchControlsView(
                 c.drawText((i + 1).toString(), r.centerX(), r.centerY() + textPaint.textSize / 3f, textPaint)
             }
         }
+        if (!grabbed || profile.virtualMouseMode) {
+            drawVirtualCursor(c)
+        }
+    }
+
+    private fun drawVirtualCursor(c: Canvas) {
+        if (!cursorInitialized) return
+        val r = 6f * d
+        c.drawCircle(cursorViewX, cursorViewY, r, cursorPaint)
+        c.drawCircle(cursorViewX, cursorViewY, r, cursorBorder)
     }
 
     private fun hitButton(x: Float, y: Float): ActiveButton? =
-        activeButtons.firstOrNull { it.rect.contains(x, y) }
+        activeButtons.firstOrNull { !isMovementButton(it) && it.rect.contains(x, y) }
 
     private fun hitHotbar(x: Float, y: Float): Int {
         if (!profile.showHotbar) return -1
@@ -164,6 +223,55 @@ class TouchControlsView(
         longPressRunnable = null
     }
 
+    private fun hitJoystick(x: Float, y: Float): Boolean {
+        if (!profile.useVirtualJoystick || joyRadius <= 0f) return false
+        val dx = x - joyCenterX
+        val dy = y - joyCenterY
+        return (dx * dx + dy * dy) <= (joyRadius * 1.25f) * (joyRadius * 1.25f)
+    }
+
+    private fun updateJoystick(x: Float, y: Float) {
+        val b = bridgeProvider() ?: return
+        val dx = x - joyCenterX
+        val dy = y - joyCenterY
+        val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        val maxDist = joyRadius.coerceAtLeast(1f)
+        if (dist > maxDist) {
+            joyKnobX = joyCenterX + dx * (maxDist / dist)
+            joyKnobY = joyCenterY + dy * (maxDist / dist)
+        } else {
+            joyKnobX = x
+            joyKnobY = y
+        }
+        val nx = dx / maxDist
+        val ny = dy / maxDist
+        val newW = ny < -0.30f
+        val newS = ny > 0.30f
+        val newA = nx < -0.30f
+        val newD = nx > 0.30f
+        val newSprint = newW && dist >= maxDist * 0.88f
+        if (newW != joyW) { joyW = newW; b.nativePushKey(GlfwKeycodes.KEY_W, 0, newW) }
+        if (newS != joyS) { joyS = newS; b.nativePushKey(GlfwKeycodes.KEY_S, 0, newS) }
+        if (newA != joyA) { joyA = newA; b.nativePushKey(GlfwKeycodes.KEY_A, 0, newA) }
+        if (newD != joyD) { joyD = newD; b.nativePushKey(GlfwKeycodes.KEY_D, 0, newD) }
+        if (newSprint != joySprint) { joySprint = newSprint; b.nativePushKey(GlfwKeycodes.KEY_LEFT_CONTROL, 0, newSprint) }
+    }
+
+    private fun releaseJoystick() {
+        val b = bridgeProvider()
+        joyPointer = -1
+        joyKnobX = joyCenterX
+        joyKnobY = joyCenterY
+        if (b != null) {
+            if (joyW) b.nativePushKey(GlfwKeycodes.KEY_W, 0, false)
+            if (joyS) b.nativePushKey(GlfwKeycodes.KEY_S, 0, false)
+            if (joyA) b.nativePushKey(GlfwKeycodes.KEY_A, 0, false)
+            if (joyD) b.nativePushKey(GlfwKeycodes.KEY_D, 0, false)
+            if (joySprint) b.nativePushKey(GlfwKeycodes.KEY_LEFT_CONTROL, 0, false)
+        }
+        joyW = false; joyS = false; joyA = false; joyD = false; joySprint = false
+    }
+
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         if (editMode) return handleEditTouch(ev)
 
@@ -188,6 +296,11 @@ class TouchControlsView(
                         b.nativePushKey(key, 0, true)
                         b.nativePushKey(key, 0, false)
                     }
+                    controlsVisible && joyPointer == -1 && hitJoystick(x, y) -> {
+                        joyPointer = id
+                        updateJoystick(x, y)
+                        invalidate()
+                    }
                     lookPointer == -1 -> {
                         lookPointer = id
                         lastX = x
@@ -195,10 +308,13 @@ class TouchControlsView(
                         lookDownAt = ev.eventTime
                         lookMoved = false
                         lookHeld = false
-                        if (!grabbed) {
+                        if (!grabbed && !profile.virtualMouseMode) {
+                            cursorViewX = x
+                            cursorViewY = y
                             b.nativePushPointer(x * pointerScale, y * pointerScale)
                             b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, true)
-                        } else {
+                            invalidate()
+                        } else if (grabbed && !profile.virtualMouseMode) {
                             cancelLookLongPress()
                             val r = Runnable {
                                 if (lookPointer == id && grabbed && !lookMoved && !lookHeld) {
@@ -214,10 +330,22 @@ class TouchControlsView(
             }
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until ev.pointerCount) {
-                    if (ev.getPointerId(i) == lookPointer) {
-                        val x = ev.getX(i)
-                        val y = ev.getY(i)
-                        if (grabbed) {
+                    val pid = ev.getPointerId(i)
+                    val x = ev.getX(i)
+                    val y = ev.getY(i)
+                    if (pid == joyPointer) {
+                        updateJoystick(x, y)
+                        invalidate()
+                    } else if (pid == lookPointer) {
+                        if (profile.virtualMouseMode) {
+                            val dx = (x - lastX) * profile.sensitivity
+                            val dy = (y - lastY) * profile.sensitivity
+                            if (abs(dx) + abs(dy) > 4 * d) lookMoved = true
+                            cursorViewX = (cursorViewX + dx).coerceIn(0f, width.toFloat().coerceAtLeast(1f))
+                            cursorViewY = (cursorViewY + dy).coerceIn(0f, height.toFloat().coerceAtLeast(1f))
+                            b.nativePushPointer(cursorViewX * pointerScale, cursorViewY * pointerScale)
+                            invalidate()
+                        } else if (grabbed) {
                             val dx = (x - lastX) * profile.sensitivity
                             val dy = (y - lastY) * profile.sensitivity
                             if (abs(dx) + abs(dy) > 4 * d) {
@@ -226,7 +354,10 @@ class TouchControlsView(
                             }
                             b.nativePushLookDelta(dx, dy)
                         } else {
+                            cursorViewX = x
+                            cursorViewY = y
                             b.nativePushPointer(x * pointerScale, y * pointerScale)
+                            invalidate()
                         }
                         lastX = x
                         lastY = y
@@ -238,9 +369,19 @@ class TouchControlsView(
                     triggerAction(it.spec.action, false)
                     invalidate()
                 }
+                if (id == joyPointer) {
+                    releaseJoystick()
+                    invalidate()
+                }
                 if (id == lookPointer) {
                     cancelLookLongPress()
-                    if (!grabbed || lookHeld) {
+                    if (profile.virtualMouseMode) {
+                        if (!lookMoved) {
+                            b.nativePushPointer(cursorViewX * pointerScale, cursorViewY * pointerScale)
+                            b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, true)
+                            b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, false)
+                        }
+                    } else if (!grabbed || lookHeld) {
                         b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, false)
                     } else if (!lookMoved) {
                         b.nativePushMouseButton(GlfwKeycodes.MOUSE_BUTTON_LEFT, true)
@@ -249,7 +390,8 @@ class TouchControlsView(
                     lookPointer = -1
                 }
                 if (ev.actionMasked == MotionEvent.ACTION_CANCEL) {
-                    cancelLongPress()
+                    cancelLookLongPress()
+                    releaseJoystick()
                     held.values.toList().forEach { triggerAction(it.spec.action, false) }
                     held.clear()
                     invalidate()

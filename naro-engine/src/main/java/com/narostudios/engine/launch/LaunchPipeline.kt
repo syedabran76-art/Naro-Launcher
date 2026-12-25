@@ -101,7 +101,7 @@ class LaunchPipeline(
         onStep(LaunchPipelineStep.VERIFY_ASSETS)
         val assetsIndexId = versionJson.assetIndex?.id ?: versionJson.assets.orEmpty()
         if (assetsIndexId.isNotEmpty()) {
-            val assetProblems = assets.verifyAssets(assetsIndexId, verifySha1 = false)
+            val assetProblems = assets.verifyAssets(assetsIndexId, verifySha1 = true)
             if (assetProblems.isNotEmpty()) {
                 throw EngineException.Blocked(
                     EngineBlockReason.NOT_INSTALLED,

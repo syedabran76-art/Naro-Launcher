@@ -37,6 +37,8 @@ data class ControlLayoutProfile(
     val opacity: Float = 0.75f,
     val scale: Float = 1.0f,
     val showHotbar: Boolean = true,
+    val useVirtualJoystick: Boolean = false,
+    val virtualMouseMode: Boolean = false,
     val buttons: List<ControlButtonSpec> = defaultButtons(),
 ) {
     companion object {

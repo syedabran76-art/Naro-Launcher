@@ -421,6 +421,26 @@ class GameActivity : ComponentActivity() {
                     perfHud.visibility = if (checked) View.VISIBLE else View.GONE
                 }
             })
+            addView(CheckBox(this@GameActivity).apply {
+                text = "Virtual Joystick (8-Way)"
+                setTextColor(Color.WHITE)
+                isChecked = controls.profile.useVirtualJoystick
+                setOnCheckedChangeListener { _, checked ->
+                    val updated = controls.profile.copy(useVirtualJoystick = checked)
+                    controls.profile = updated
+                    engine.controls.save(updated)
+                }
+            })
+            addView(CheckBox(this@GameActivity).apply {
+                text = "Virtual Mouse Trackpad"
+                setTextColor(Color.WHITE)
+                isChecked = controls.profile.virtualMouseMode
+                setOnCheckedChangeListener { _, checked ->
+                    val updated = controls.profile.copy(virtualMouseMode = checked)
+                    controls.profile = updated
+                    engine.controls.save(updated)
+                }
+            })
             addView(mkBtn("Force Quit Game") {
                 forceQuitAndLeave("Terminated by user from NARO quick menu")
             })

@@ -3,6 +3,7 @@ package com.narostudios.engine.versions
 data class RuleEnvironment(
     val osName: String = "linux",
     val arch: String = "arm64",
+    val osVersion: String = "",
     val features: Set<String> = emptySet(),
 )
 
@@ -22,6 +23,10 @@ object Rules {
         rule.os?.let { os ->
             if (os.name != null && os.name != env.osName) return false
             if (os.arch != null && os.arch != env.arch) return false
+            if (os.version != null && env.osVersion.isNotEmpty()) {
+                val ok = runCatching { Regex(os.version).containsMatchIn(env.osVersion) }.getOrDefault(true)
+                if (!ok) return false
+            }
         }
         rule.features?.let { required ->
             for ((feature, wanted) in required) {
