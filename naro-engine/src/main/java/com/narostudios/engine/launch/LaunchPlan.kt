@@ -170,6 +170,7 @@ object JvmArgBuilder {
             add("-Djdk.lang.Process.launchMechanism=FORK")
             add("-Dlog4j2.formatMsgNoLookups=true")
             add("-Dorg.lwjgl.glfw.checkThread0=false")
+            add("-Dsodium.checks.issue2561=false")
             add("-Dnaro.renderer=${plan.selectedRendererId}")
             add("-XX:ActiveProcessorCount=${Runtime.getRuntime().availableProcessors()}")
         }
