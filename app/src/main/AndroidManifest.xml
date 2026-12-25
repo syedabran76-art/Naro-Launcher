@@ -18,7 +18,8 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.Naro"
-        android:largeHeap="true">
+        android:largeHeap="true"
+        android:allowNativeHeapPointerTagging="false">
 
         <activity
             android:name=".MainActivity"

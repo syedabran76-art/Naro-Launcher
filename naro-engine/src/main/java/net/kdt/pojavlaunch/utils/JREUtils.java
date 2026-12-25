@@ -43,7 +43,8 @@ public final class JREUtils {
         setLdLibraryPath(ldLibraryPath);
 
         dlopen(findInLdLibPath(ldLibraryPath, "libjli.so"));
-        if (!dlopen("libjvm.so")) {
+        String jvmPath = findInLdLibPath(ldLibraryPath, "libjvm.so");
+        if (jvmPath == null || !dlopen(jvmPath)) {
             File jvm = findFileRecursive(jreHome, "libjvm.so");
             if (jvm != null) dlopen(jvm.getAbsolutePath());
         }
