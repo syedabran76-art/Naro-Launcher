@@ -268,6 +268,9 @@ class LaunchPipeline(
 
         nb.nativeAttachSurface(surface, widthPx, heightPx)
         logFile.parentFile?.mkdirs()
+        if (!logFile.exists()) {
+            runCatching { logFile.createNewFile() }
+        }
 
         // 12. Capture logs and crashes
         listener.onStep(LaunchPipelineStep.CAPTURE_LOGS)

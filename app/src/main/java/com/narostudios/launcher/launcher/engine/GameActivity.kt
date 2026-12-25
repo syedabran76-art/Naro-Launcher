@@ -390,6 +390,7 @@ class GameActivity : ComponentActivity() {
 
         sessions.appendStage(sessionId, Stage.INIT_NARO_ENGINE, StageStatus.STARTED, "Attaching surface ${w}x$h")
         consoleSessionState = SessionTracker.derive(sessions.events(sessionId))
+        engine.logger.addListener(engineLogListener)
         engine.startGame(
             surface = holder.surface,
             widthPx = w,
@@ -440,10 +441,26 @@ class GameActivity : ComponentActivity() {
         }
     }
 
+    private val engineLogListener: (com.narostudios.engine.logging.EngineLogEntry) -> Unit = { entry ->
+        val sev = when (entry.level) {
+            com.narostudios.engine.logging.LogLevel.DEBUG -> Severity.DEBUG
+            com.narostudios.engine.logging.LogLevel.INFO -> Severity.INFO
+            com.narostudios.engine.logging.LogLevel.WARN -> Severity.WARN
+            com.narostudios.engine.logging.LogLevel.ERROR -> Severity.ERROR
+        }
+        NaroLog.log(sev, entry.tag, entry.message)
+        val line = consoleBuffer.append("[${entry.tag}] ${entry.message}", sev)
+        ui.post {
+            if (consoleLines.size >= consoleBuffer.maxLines) consoleLines.removeAt(0)
+            consoleLines.add(line)
+        }
+    }
+
     private fun handleExit(code: Int, reason: String?) {
         if (!exited.compareAndSet(false, true)) return
         NaroLog.i("Game", "Engine reported exit: code=$code reason=${reason ?: "none"}")
-        Thread({
+        engine.logger.removeListener(engineLogListener)
+        val finalizeThread = Thread({
             watcher?.stop()
             val state = container.sessions.state(sessionId)
             val jvmRan = state.stages.first { it.stage == Stage.START_JVM }.status == StageStatus.COMPLETED
@@ -461,7 +478,13 @@ class GameActivity : ComponentActivity() {
                 ui.removeCallbacks(watchdog)
                 if (status == SessionStatus.SUCCESS) leave(null) else showResult()
             }
-        }, "naro-finalize").start()
+        }, "naro-finalize")
+        finalizeThread.start()
+        // Wait up to 2.5s so crash report + NaroLog are flushed to disk before native nominal_exit calls System.exit(0)
+        try {
+            finalizeThread.join(2500)
+        } catch (_: InterruptedException) {
+        }
     }
 
     private fun applyPointerCapture(grab: Boolean) {
@@ -561,6 +584,7 @@ class GameActivity : ComponentActivity() {
 
     override fun onDestroy() {
         ui.removeCallbacks(watchdog); watcher?.stop()
+        engine.logger.removeListener(engineLogListener)
         engine.stopGame()
         super.onDestroy()
     }
