@@ -445,7 +445,7 @@ class GameActivity : ComponentActivity() {
         val sev = when (entry.level) {
             com.narostudios.engine.logging.LogLevel.DEBUG -> Severity.DEBUG
             com.narostudios.engine.logging.LogLevel.INFO -> Severity.INFO
-            com.narostudios.engine.logging.LogLevel.WARN -> Severity.WARN
+            com.narostudios.engine.logging.LogLevel.WARN -> Severity.WARNING
             com.narostudios.engine.logging.LogLevel.ERROR -> Severity.ERROR
         }
         NaroLog.log(sev, entry.tag, entry.message)
