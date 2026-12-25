@@ -16,7 +16,7 @@ object BundledRuntimeExtractor {
 
     suspend fun extractMissing(context: Context, runtimes: JavaRuntimeManager) = withContext(Dispatchers.IO) {
         for (major in BUNDLED_MAJORS) {
-            val status = runtimes.inspectRuntime(major)
+            val status = runtimes.inspectExact(major)
             if (status is JavaRuntimeStatus.Ready) continue
 
             val assetDir = "runtimes/jre-$major"

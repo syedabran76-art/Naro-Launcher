@@ -265,12 +265,15 @@ class JavaRuntimeManager(
                     "Rejected bundled Java $major: libjvm.so is ${jvmElf.archName}, expected arm64-v8a.",
                 )
             }
-            markBinariesExecutable(effectiveRoot)
+            val detectedVersion = detectJavaVersion(effectiveRoot)
             val meta = JavaRuntimeMetadata(
                 major = major,
+                detectedVersion = detectedVersion ?: "java-$major",
                 arch = "arm64-v8a",
                 source = source,
-                installedAtMillis = System.currentTimeMillis(),
+                sha256 = null,
+                installedAtMs = System.currentTimeMillis(),
+                sizeBytes = dirSize(effectiveRoot),
             )
             File(effectiveRoot, META_FILE).writeText(EngineJson.encodeToString(JavaRuntimeMetadata.serializer(), meta))
 
@@ -283,7 +286,7 @@ class JavaRuntimeManager(
             }
             backup.deleteRecursively()
             staging.deleteRecursively()
-            inspectRuntime(major) as? JavaRuntimeStatus.Ready
+            inspectExact(major) as? JavaRuntimeStatus.Ready
                 ?: throw EngineException.Unsupported("Bundled Java $major validation failed")
         } catch (t: Throwable) {
             if (!target.exists() && backup.exists()) {
