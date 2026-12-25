@@ -168,8 +168,8 @@ fun HomeScreen(
     val vm = naroViewModel(container) { HomeViewModel(it) }
     val ui by vm.ui.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
-    androidx.compose.runtime.LaunchedEffect(lifecycleOwner, ui.launchState) {
-        val handed = ui.launchState as? LaunchState.HandedOff ?: return@LaunchedEffect
+    androidx.compose.runtime.LaunchedEffect(lifecycleOwner, ui.launch) {
+        val handed = ui.launch as? LaunchState.HandedOff ?: return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 val res = withContext(Dispatchers.IO) { container.sessions.result(handed.sessionId) }
