@@ -26,16 +26,25 @@ import java.io.File
 class ModrinthRepository(private val http: OkHttpClient) {
     private val base = "https://api.modrinth.com/v2"
 
-    suspend fun search(query: String, mcVersion: String?, loader: String?, offset: Int = 0, limit: Int = 20): SearchResponse {
+    suspend fun search(
+        query: String,
+        mcVersion: String?,
+        loader: String?,
+        offset: Int = 0,
+        limit: Int = 20,
+        sortIndex: String = if (query.isBlank()) "downloads" else "relevance",
+        category: String? = null,
+    ): SearchResponse {
         val facets = buildList {
             add("[\"project_type:mod\"]")
             if (mcVersion != null) add("[\"versions:$mcVersion\"]")
             if (loader != null) add(ModCompat.acceptedLoaders(loader).joinToString(",", "[", "]") { "\"categories:$it\"" })
+            if (!category.isNullOrBlank()) add("[\"categories:$category\"]")
         }.joinToString(",", "[", "]")
         val url = "$base/search".toHttpUrl().newBuilder()
             .addQueryParameter("query", query).addQueryParameter("facets", facets)
             .addQueryParameter("limit", limit.toString()).addQueryParameter("offset", offset.toString())
-            .addQueryParameter("index", if (query.isBlank()) "downloads" else "relevance").build()
+            .addQueryParameter("index", sortIndex).build()
         return http.getJson(url.toString(), SearchResponse.serializer())
     }
 
@@ -69,20 +78,46 @@ class ModManager(
     private val downloader: FileDownloader,
     private val dao: ModDao,
 ) {
-    /** Installs [projectId] and its required dependencies into the instance, verifying sha512 for every file. */
+    /** Installs [projectId] (latest compatible version) and its required dependencies into the instance. */
     suspend fun install(instanceId: String, projectId: String, mcVersion: String, loader: String): List<InstalledModEntity> {
         if (loader == "vanilla") throw NaroException.Unsupported("Mods need a Fabric or Quilt version. Install one first.")
         val installed = dao.list(instanceId).map { it.projectId }.toSet()
         if (projectId in installed) return emptyList()
         val root = ModCompat.pickBest(repo.versions(projectId, mcVersion, loader), mcVersion, loader)
             ?: throw NaroException.Unsupported("No build of this mod supports Minecraft $mcVersion on $loader")
-        val plan = ModResolver({ id -> repo.version(id) }) { pid -> repo.versions(pid, mcVersion, loader) }
-            .plan(root, mcVersion, loader, installed)
+        return installVersion(instanceId, root, mcVersion, loader)
+    }
+
+    /**
+     * Installs a specific [root] [ModVersion], all of its required transitive dependencies,
+     * and any user-selected [extraOptionalProjectIds].
+     */
+    suspend fun installVersion(
+        instanceId: String,
+        root: ModVersion,
+        mcVersion: String,
+        loader: String,
+        extraOptionalProjectIds: Set<String> = emptySet(),
+    ): List<InstalledModEntity> {
+        if (loader == "vanilla") throw NaroException.Unsupported("Mods need a Fabric or Quilt version. Install one first.")
+        val installed = dao.list(instanceId).map { it.projectId }.toMutableSet()
+        val resolver = ModResolver({ id -> repo.version(id) }) { pid -> repo.versions(pid, mcVersion, loader) }
+        val plan = LinkedHashMap<String, PlannedMod>()
+        for (p in resolver.plan(root, mcVersion, loader, installed)) {
+            plan[p.projectId] = p
+        }
+        for (optPid in extraOptionalProjectIds) {
+            if (optPid in installed || optPid in plan) continue
+            val optBest = ModCompat.pickBest(repo.versions(optPid, mcVersion, loader), mcVersion, loader) ?: continue
+            for (p in resolver.plan(optBest, mcVersion, loader, installed + plan.keys)) {
+                plan.putIfAbsent(p.projectId, p.copy(isDependency = true))
+            }
+        }
         val dir = paths.modsDir(instanceId).apply { mkdirs() }
         val result = mutableListOf<InstalledModEntity>()
         val written = mutableListOf<File>()
         try {
-            for (p in plan) {
+            for (p in plan.values) {
                 val name = SafePath.fileName(p.file.filename)
                 val dest = SafePath.resolve(dir, name)
                 downloader.download(p.file.url, dest, Checksums(sha512 = p.file.hashes.sha512, sha1 = p.file.hashes.sha1.takeIf { p.file.hashes.sha512 == null }))
@@ -98,6 +133,14 @@ class ModManager(
         }
         result.forEach { dao.upsert(it) }
         return result
+    }
+
+    fun listLocalModFiles(instanceId: String): List<File> {
+        val dir = paths.modsDir(instanceId)
+        if (!dir.isDirectory) return emptyList()
+        return dir.listFiles { f -> f.isFile && (f.name.endsWith(".jar") || f.name.endsWith(".jar.disabled")) }
+            ?.sortedBy { it.name.lowercase() }
+            .orEmpty()
     }
 
     suspend fun remove(m: InstalledModEntity) = withContext(Dispatchers.IO) {
