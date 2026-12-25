@@ -568,14 +568,12 @@ class GameActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        engine.launchPipeline.setAudioPaused(true)
         engine.launchPipeline.clearInputQueue()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        engine.launchPipeline.setAudioPaused(false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

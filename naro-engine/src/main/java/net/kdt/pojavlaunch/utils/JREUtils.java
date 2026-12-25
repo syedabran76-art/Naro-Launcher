@@ -102,9 +102,13 @@ public final class JREUtils {
 
     public static native int chdir(String path);
     public static native boolean dlopen(String libPath);
+    public static native long dlopenHandle(String libPath);
+    public static native int closeDl(long handle);
+    public static native String getLastError();
     public static native void setLdLibraryPath(String ldLibraryPath);
     public static native void setupBridgeWindow(Object surface);
     public static native void releaseBridgeWindow();
+    public static native void shutdownGraphics();
     public static native void initializeHooks();
     public static native void setupExitMethod(Context context);
     public static native void setupBridgeSurfaceAWT(long surface);

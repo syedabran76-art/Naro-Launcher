@@ -1,7 +1,10 @@
 #include <jni.h>
 #include <dlfcn.h>
+#include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 #include "log.h"
@@ -17,15 +20,17 @@ long shared_awt_surface;
 
 char** convert_to_char_array(JNIEnv *env, jobjectArray jstringArray) {
 	int num_rows = (*env)->GetArrayLength(env, jstringArray);
-	char **cArray = (char **) malloc(num_rows * sizeof(char*));
+	if (num_rows <= 0) return NULL;
+	char **cArray = (char **) calloc((size_t)num_rows, sizeof(char*));
+	if (cArray == NULL) return NULL;
 	jstring row;
-	
+
 	for (int i = 0; i < num_rows; i++) {
 		row = (jstring) (*env)->GetObjectArrayElement(env, jstringArray, i);
 		cArray[i] = (char*)(*env)->GetStringUTFChars(env, row, 0);
-    }
-	
-    return cArray;
+	}
+
+	return cArray;
 }
 
 jobjectArray convert_from_char_array(JNIEnv *env, char **charArray, int num_rows) {
@@ -41,13 +46,17 @@ jobjectArray convert_from_char_array(JNIEnv *env, char **charArray, int num_rows
 }
 
 void free_char_array(JNIEnv *env, jobjectArray jstringArray, const char **charArray) {
+	if (charArray == NULL) return;
 	int num_rows = (*env)->GetArrayLength(env, jstringArray);
 	jstring row;
-	
+
 	for (int i = 0; i < num_rows; i++) {
 		row = (jstring) (*env)->GetObjectArrayElement(env, jstringArray, i);
-		(*env)->ReleaseStringUTFChars(env, row, charArray[i]);
+		if (row != NULL && charArray[i] != NULL) {
+			(*env)->ReleaseStringUTFChars(env, row, charArray[i]);
+		}
 	}
+	free((void*)charArray);
 }
 
 jstring convertStringJVM(JNIEnv* srcEnv, JNIEnv* dstEnv, jstring srcStr) {
@@ -124,22 +133,132 @@ JNIEXPORT void JNICALL Java_net_kdt_pojavlaunch_utils_JREUtils_setLdLibraryPath(
 	}
 }
 
-JNIEXPORT jboolean JNICALL Java_net_kdt_pojavlaunch_utils_JREUtils_dlopen(JNIEnv *env, jclass clazz, jstring name) {
-	const char *nameUtf = (*env)->GetStringUTFChars(env, name, 0);
+#define MAX_TRACKED_HANDLES 128
+
+typedef struct {
+	void* handle;
+	int refcount;
+} tracked_dl_t;
+
+static pthread_mutex_t g_dl_mutex = PTHREAD_MUTEX_INITIALIZER;
+static tracked_dl_t g_tracked_handles[MAX_TRACKED_HANDLES];
+static char g_last_dl_error[512] = "";
+
+static void set_last_dl_error(const char* path, const char* err) {
+	pthread_mutex_lock(&g_dl_mutex);
+	if (err && err[0] != '\0') {
+		snprintf(g_last_dl_error, sizeof(g_last_dl_error), "dlopen(%s): %s", path ? path : "<null>", err);
+	} else {
+		snprintf(g_last_dl_error, sizeof(g_last_dl_error), "dlopen(%s): unknown error", path ? path : "<null>");
+	}
+	pthread_mutex_unlock(&g_dl_mutex);
+}
+
+static void track_dl_handle(void* handle) {
+	if (!handle) return;
+	pthread_mutex_lock(&g_dl_mutex);
+	for (int i = 0; i < MAX_TRACKED_HANDLES; i++) {
+		if (g_tracked_handles[i].handle == handle) {
+			g_tracked_handles[i].refcount++;
+			pthread_mutex_unlock(&g_dl_mutex);
+			return;
+		}
+	}
+	for (int i = 0; i < MAX_TRACKED_HANDLES; i++) {
+		if (g_tracked_handles[i].handle == NULL) {
+			g_tracked_handles[i].handle = handle;
+			g_tracked_handles[i].refcount = 1;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&g_dl_mutex);
+}
+
+static void* internal_dlopen(const char* nameUtf) {
+	if (!nameUtf || nameUtf[0] == '\0') {
+		set_last_dl_error(nameUtf, "empty library path");
+		return NULL;
+	}
+	dlerror();
 	void* handle = dlopen(nameUtf, RTLD_GLOBAL | RTLD_LAZY);
 	if (!handle) {
-		LOGE("dlopen %s failed: %s", nameUtf, dlerror());
-		// If fail, attempt to use escaped namespace. This gives us access to the symbols while
-		// still tricking android into loading private API libs :p
-
-        if(!linker_ns_dlopen(nameUtf, RTLD_GLOBAL | RTLD_LAZY, app_escapeNs)){
-			LOGE("escaped dlopen %s failed: %s", nameUtf, dlerror());
-		} else LOGW("escaped dlopen %s success. are you sure this was supposed to be escaped?", nameUtf);
+		const char* firstErr = dlerror();
+		LOGE("dlopen %s failed: %s", nameUtf, firstErr ? firstErr : "unknown");
+		handle = linker_ns_dlopen(nameUtf, RTLD_GLOBAL | RTLD_LAZY, app_escapeNs);
+		if (!handle) {
+			const char* escErr = dlerror();
+			LOGE("escaped dlopen %s failed: %s", nameUtf, escErr ? escErr : "unknown");
+			set_last_dl_error(nameUtf, escErr ? escErr : firstErr);
+		} else {
+			LOGW("escaped dlopen %s success. are you sure this was supposed to be escaped?", nameUtf);
+		}
 	} else {
 		LOGD("dlopen %s success", nameUtf);
 	}
+	return handle;
+}
+
+JNIEXPORT jboolean JNICALL Java_net_kdt_pojavlaunch_utils_JREUtils_dlopen(JNIEnv *env, jclass clazz, jstring name) {
+	if (name == NULL) {
+		set_last_dl_error(NULL, "null library name");
+		return JNI_FALSE;
+	}
+	const char *nameUtf = (*env)->GetStringUTFChars(env, name, 0);
+	void* handle = internal_dlopen(nameUtf);
 	(*env)->ReleaseStringUTFChars(env, name, nameUtf);
 	return handle != NULL;
+}
+
+JNIEXPORT jlong JNICALL Java_net_kdt_pojavlaunch_utils_JREUtils_dlopenHandle(JNIEnv *env, jclass clazz, jstring name) {
+	if (name == NULL) {
+		set_last_dl_error(NULL, "null library name");
+		return 0L;
+	}
+	const char *nameUtf = (*env)->GetStringUTFChars(env, name, 0);
+	void* handle = internal_dlopen(nameUtf);
+	if (handle != NULL) {
+		track_dl_handle(handle);
+	}
+	(*env)->ReleaseStringUTFChars(env, name, nameUtf);
+	return (jlong)(uintptr_t)handle;
+}
+
+JNIEXPORT jint JNICALL Java_net_kdt_pojavlaunch_utils_JREUtils_closeDl(JNIEnv *env, jclass clazz, jlong handleVal) {
+	if (handleVal == 0L) return 0;
+	void* handle = (void*)(uintptr_t)handleVal;
+	int should_close = 0;
+	pthread_mutex_lock(&g_dl_mutex);
+	for (int i = 0; i < MAX_TRACKED_HANDLES; i++) {
+		if (g_tracked_handles[i].handle == handle) {
+			g_tracked_handles[i].refcount--;
+			if (g_tracked_handles[i].refcount <= 0) {
+				g_tracked_handles[i].handle = NULL;
+				g_tracked_handles[i].refcount = 0;
+				should_close = 1;
+			}
+			break;
+		}
+	}
+	pthread_mutex_unlock(&g_dl_mutex);
+	if (!should_close) {
+		// Untracked or still referenced elsewhere: do not double-close or prematurely unload
+		return 0;
+	}
+	dlerror();
+	int rc = dlclose(handle);
+	if (rc != 0) {
+		const char* err = dlerror();
+		set_last_dl_error("dlclose", err);
+	}
+	return rc;
+}
+
+JNIEXPORT jstring JNICALL Java_net_kdt_pojavlaunch_utils_JREUtils_getLastError(JNIEnv *env, jclass clazz) {
+	char buf[512];
+	pthread_mutex_lock(&g_dl_mutex);
+	snprintf(buf, sizeof(buf), "%s", g_last_dl_error);
+	pthread_mutex_unlock(&g_dl_mutex);
+	return (*env)->NewStringUTF(env, buf);
 }
 
 JNIEXPORT jint JNICALL Java_net_kdt_pojavlaunch_utils_JREUtils_chdir(JNIEnv *env, jclass clazz, jstring nameStr) {

@@ -98,6 +98,14 @@ public class CallbackBridge {
         nativeSendChar(keychar);
     }
 
+    public static void sendCodepoint(int codepoint, int modifiers) {
+        if (!Character.isValidCodePoint(codepoint) || codepoint == 0) return;
+        for (char c : Character.toChars(codepoint)) {
+            nativeSendCharMods(c, modifiers);
+            nativeSendChar(c);
+        }
+    }
+
     public static void sendScroll(double xoffset, double yoffset) {
         nativeSendScroll(xoffset, yoffset);
     }

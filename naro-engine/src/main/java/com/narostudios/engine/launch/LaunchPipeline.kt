@@ -276,21 +276,21 @@ class LaunchPipeline(
             runCatching { logFile.createNewFile() }
         }
 
-        // 12. Capture logs and crashes
-        listener.onStep(LaunchPipelineStep.CAPTURE_LOGS)
-        val stdioRc = nb.nativeRedirectStdio(logFile.absolutePath)
-        if (stdioRc != 0) {
-            logger.w("Launch", "Failed to redirect stdio to $logFile (rc=$stdioRc)")
-        }
-
         // 10 & 11. Initialize Pojav/Amethyst runtime, load renderer/audio libs, and launch JVM
+        listener.onStep(LaunchPipelineStep.START_PROCESS)
         Thread({
             val extraHandles = mutableListOf<Long>()
             var glHandle = 0L
             var eglHandle = 0L
             var alHandle = 0L
             try {
-                listener.onStep(LaunchPipelineStep.START_PROCESS)
+                // 12. Capture logs and crashes
+                listener.onStep(LaunchPipelineStep.CAPTURE_LOGS)
+                val stdioRc = nb.nativeRedirectStdio(logFile.absolutePath)
+                if (stdioRc != 0) {
+                    logger.w("Launch", "Failed to redirect stdio to $logFile (rc=$stdioRc)")
+                }
+
                 if (glLib.name.contains("mobileglues", ignoreCase = true) || resolvedRenderer.env.containsKey("MG_DIR_PATH")) {
                     File(gameDir, "mobileglues").mkdirs()
                 }
@@ -304,20 +304,22 @@ class LaunchPipeline(
                         extraHandles += h
                         logger.i("Launch", "Preloaded dependency library: $dep")
                     } else {
-                        logger.w("Launch", "Optional dependency dlopen failed ($dep)")
+                        logger.w("Launch", "Optional dependency dlopen failed ($dep): ${nb.nativeGetLastError()}")
                     }
                 }
 
                 glHandle = nb.nativeDlopen(glLib.absolutePath)
                 if (glHandle == 0L) {
-                    throw EngineException.LaunchFailure("Failed to load ${glLib.name} via Pojav dlopen")
+                    val err = nb.nativeGetLastError().ifBlank { "dlopen returned null" }
+                    throw EngineException.LaunchFailure("Failed to load ${glLib.name}: $err")
                 }
                 logger.i("Launch", "Loaded renderer library: ${glLib.name} (${resolvedRenderer.displayName})")
 
                 if (eglLib != null && eglLib.absolutePath != glLib.absolutePath) {
                     eglHandle = nb.nativeDlopen(eglLib.absolutePath)
                     if (eglHandle == 0L) {
-                        throw EngineException.LaunchFailure("Failed to load EGL library ${eglLib.name}")
+                        val err = nb.nativeGetLastError().ifBlank { "dlopen returned null" }
+                        throw EngineException.LaunchFailure("Failed to load EGL library ${eglLib.name}: $err")
                     }
                     logger.i("Launch", "Loaded renderer EGL library: ${eglLib.name}")
                 }
@@ -398,10 +400,6 @@ class LaunchPipeline(
 
     fun detachSurface() {
         bridge?.nativeDetachSurface()
-    }
-
-    fun setAudioPaused(paused: Boolean) {
-        bridge?.nativeSetAudioPaused(paused)
     }
 
     fun clearInputQueue() {

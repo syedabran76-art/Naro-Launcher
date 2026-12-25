@@ -19,6 +19,7 @@ data class NativeAuditReport(
     val selectedRenderer: RendererBackend? = null,
     val missingLwjglJars: List<String> = emptyList(),
     val missingLwjglNatives: List<String> = emptyList(),
+    val missingBridgeLibs: List<String> = emptyList(),
 ) {
     val canStartEngineBridge: Boolean get() = engineBridgePresent
     val hasLwjglCoreNative: Boolean get() = lwjglNativeLibs.any { it.name == "liblwjgl.so" }
@@ -220,7 +221,15 @@ class NativeLibraryManager(
                 return null
             }
 
-            val bridge = findArm64(listOf("libpojavexec.so", "libexithook.so"))
+            val requiredBridgeLibs = listOf(
+                "libpojavexec.so",
+                "libexithook.so",
+                "libpojavexec_awt.so",
+                "libbytehook.so",
+            )
+            val missingBridgeLibs = requiredBridgeLibs.filter { libName ->
+                findArm64(listOf(libName)) == null
+            }
             val glNames = preferredRenderer?.candidateLibNames ?: ANY_GL_NAMES
             val glLib = findArm64(glNames)
             val openAl = findArm64(listOf("libopenal.so"))
@@ -261,7 +270,7 @@ class NativeLibraryManager(
             }
 
             return NativeAuditReport(
-                engineBridgePresent = bridge != null,
+                engineBridgePresent = missingBridgeLibs.isEmpty(),
                 glTranslationLib = glLib,
                 openAlLib = openAl,
                 lwjglAndroidJars = lwjglJars,
@@ -270,6 +279,7 @@ class NativeLibraryManager(
                 selectedRenderer = preferredRenderer,
                 missingLwjglJars = missingLwjglJars,
                 missingLwjglNatives = missingLwjglNatives,
+                missingBridgeLibs = missingBridgeLibs,
             )
         }
     }

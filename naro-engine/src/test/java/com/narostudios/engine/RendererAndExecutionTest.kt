@@ -125,6 +125,17 @@ class RendererAndExecutionTest {
         val appLibDir = tmp.newFolder("appLibs")
         File(appLibDir, "libpojavexec.so").writeBytes(elfBytes(machine = 183))
         File(appLibDir, "libexithook.so").writeBytes(elfBytes(machine = 183))
+        val incompleteBridge = NativeLibraryManager.auditDirs(
+            searchDirs = listOf(appLibDir, paths.nativesDir),
+            userNatives = paths.nativesDir,
+            lwjglDir = paths.lwjglDir,
+            preferredRenderer = RendererBackend.MOBILEGLUES,
+        )
+        assertFalse(incompleteBridge.engineBridgePresent)
+        assertEquals(listOf("libpojavexec_awt.so", "libbytehook.so"), incompleteBridge.missingBridgeLibs)
+
+        File(appLibDir, "libpojavexec_awt.so").writeBytes(elfBytes(machine = 183))
+        File(appLibDir, "libbytehook.so").writeBytes(elfBytes(machine = 183))
         File(paths.nativesDir, "libmobileglues.so").writeBytes(elfBytes(machine = 183))
         File(paths.nativesDir, "bad_x86.so").writeBytes(elfBytes(machine = 62))
         File(paths.lwjglDir, "lwjgl.jar").writeBytes("jar".toByteArray())
@@ -138,6 +149,7 @@ class RendererAndExecutionTest {
             preferredRenderer = RendererBackend.MOBILEGLUES,
         )
         assertTrue(partial.engineBridgePresent)
+        assertTrue(partial.missingBridgeLibs.isEmpty())
         assertNotNull(partial.glTranslationLib)
         assertTrue(partial.hasLwjglCoreNative)
         assertFalse(partial.hasLwjglComplete)

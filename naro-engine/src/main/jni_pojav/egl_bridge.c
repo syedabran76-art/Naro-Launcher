@@ -102,6 +102,19 @@ Java_net_kdt_pojavlaunch_utils_JREUtils_releaseBridgeWindow(ABI_COMPAT JNIEnv *e
     }
 }
 
+JNIEXPORT void JNICALL
+Java_net_kdt_pojavlaunch_utils_JREUtils_shutdownGraphics(ABI_COMPAT JNIEnv *env, ABI_COMPAT jclass clazz) {
+    if (pojav_environ->mainWindowBundle != NULL || pojav_environ->config_renderer != 0) {
+        pojavTerminate();
+        pojav_environ->mainWindowBundle = NULL;
+        pojav_environ->config_renderer = 0;
+    }
+    if (pojav_environ->pojavWindow != NULL) {
+        ANativeWindow_release(pojav_environ->pojavWindow);
+        pojav_environ->pojavWindow = NULL;
+    }
+}
+
 EXTERNAL_API void* pojavGetCurrentContext() {
     return br_get_current();
 }

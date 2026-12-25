@@ -89,13 +89,16 @@ _Noreturn static void abort_waiter_handler(int signal) {
     while(1) {}
 }
 
-static void abort_waiter_setup() {
+static pthread_once_t abort_waiter_once = PTHREAD_ONCE_INIT;
+
+static void abort_waiter_setup_once(void) {
     // Only abort on SIGABRT as the JVM either emits SIGABRT or SIGKILL (which we can't catch)
     // when a fatal crash occurs. Still, keep expandability if we would want to add more
     // user-friendly fatal signals in the future.
     const static int tracked_signals[] = {SIGABRT};
     const static int ntracked = (sizeof(tracked_signals) / sizeof(tracked_signals[0]));
     struct sigaction sigactions[ntracked];
+    memset(sigactions, 0, sizeof(sigactions));
     sigemptyset(&abort_waiter_data.tracked_sigset);
     for(size_t i = 0; i < ntracked; i++) {
         sigaddset(&abort_waiter_data.tracked_sigset, tracked_signals[i]);
@@ -111,14 +114,19 @@ static void abort_waiter_setup() {
         for(int i = 0; i < 2; i++) close(abort_waiter_data.pipe[i]);
         return;
     }
+    pthread_detach(waiter_thread);
     // Only set the sigactions *after* we have already set up the pipe and the thread.
     for(size_t i = 0; i < ntracked; i++) {
         if(sigaction(tracked_signals[i], &sigactions[i], NULL) != 0) {
             // Not returning here because we may have set some handlers successfully.
             // Some handling is better than no handling.
-            printf("Failed to set signal hander for signal %i: %s", i, strerror(errno));
+            printf("Failed to set signal hander for signal %zu: %s", i, strerror(errno));
         }
     }
+}
+
+static void abort_waiter_setup() {
+    pthread_once(&abort_waiter_once, abort_waiter_setup_once);
 }
 
 static jint launchJVM(int margc, char** margv) {
@@ -183,23 +191,30 @@ static jint launchJVM(int margc, char** margv) {
  */
 JNIEXPORT jint JNICALL Java_com_oracle_dalvik_VMLauncher_launchJVM(JNIEnv *env, jclass clazz, jobjectArray argsArray) {
 
-   jint res = 0;
+   jint res = -1;
 
     if (argsArray == NULL) {
-        LOGE("Args array null, returning");
-        //handle error
-        return 0;
+        LOGE("Args array null, returning error");
+        return -1;
     }
 
     int argc = (*env)->GetArrayLength(env, argsArray);
+    if (argc <= 0) {
+        LOGE("Args array empty, returning error");
+        return -1;
+    }
     char **argv = convert_to_char_array(env, argsArray);
+    if (argv == NULL) {
+        LOGE("Failed to convert JVM args array");
+        return -1;
+    }
 
     LOGD("Done processing args");
 
     res = launchJVM(argc, argv);
 
     LOGD("Going to free args");
-    free_char_array(env, argsArray, argv);
+    free_char_array(env, argsArray, (const char **)argv);
 
     LOGD("Free done");
 

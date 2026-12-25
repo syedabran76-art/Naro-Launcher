@@ -91,16 +91,12 @@ class NativeBridge(
         }
     }
 
-    fun nativeSetAudioPaused(paused: Boolean) {
-        // Handled by OpenAL / Android audio focus
-    }
-
     fun nativePushKey(keycode: Int, mods: Int, pressed: Boolean) {
         CallbackBridge.nativeSendKey(keycode, 0, if (pressed) 1 else 0, mods)
     }
 
     fun nativePushChar(codepoint: Int) {
-        CallbackBridge.sendChar(codepoint.toChar(), 0)
+        CallbackBridge.sendCodepoint(codepoint, 0)
     }
 
     fun nativePushPointer(x: Float, y: Float) {
@@ -135,22 +131,21 @@ class NativeBridge(
 
     fun nativeChdir(path: String): Int = JREUtils.chdir(path)
 
-    fun nativeDlopen(path: String): Long = if (JREUtils.dlopen(path)) 1L else 0L
+    fun nativeDlopen(path: String): Long = JREUtils.dlopenHandle(path)
 
-    fun nativeCloseDl(handle: Long): Int = 0
+    fun nativeCloseDl(handle: Long): Int = JREUtils.closeDl(handle)
 
-    fun nativeGetLastError(): String = ""
-
-    fun nativeRegisterRendererHandle(handle: Long, esVersionHint: Int) {
-        // Pojav/Amethyst egl_bridge.c resolves EGL/GLES symbols dynamically via LIBGL_GLES & POJAVEXEC_EGL
-    }
+    fun nativeGetLastError(): String = JREUtils.getLastError()
 
     fun nativeSetScreenDpi(dpi: Float) {
         CallbackBridge.setAndroidDpi(dpi)
     }
 
     fun nativeShutdownGraphics() {
-        // Handled natively by egl_bridge.c pojavTerminate() and exit_hook.c
+        try {
+            JREUtils.shutdownGraphics()
+        } catch (_: Throwable) {
+        }
     }
 
     fun nativeRedirectStdio(logPath: String): Int {
