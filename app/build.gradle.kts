@@ -35,6 +35,12 @@ android {
 
     val ksPath = secret("NARO_KEYSTORE_PATH")
     signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (ksPath.isNotEmpty()) {
             create("release") {
                 storeFile = file(ksPath)

@@ -169,6 +169,11 @@ class GameActivity : ComponentActivity() {
         NaroLog.i("Game", "GameActivity created in process ${Process.myPid()} for session $sid")
 
         val planFile = File(planPath)
+        if (!planFile.isFile && (savedInstanceState != null || container.sessions.state(sid).status != SessionStatus.RUNNING)) {
+            NaroLog.i("Game", "Skipping GameActivity restart for already-finished session $sid")
+            finish()
+            return
+        }
         val decodedPlan = try {
             NaroJson.decodeFromString(LaunchPlan.serializer(), planFile.readText())
         } catch (e: Exception) {
@@ -325,7 +330,7 @@ class GameActivity : ComponentActivity() {
             }
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 NaroLog.w("Surface", "surfaceDestroyed")
-                engine.stopGame()
+                engine.launchPipeline.inputBridge()?.nativeDetachSurface()
             }
         })
         ui.postDelayed(watchdog, 2000)

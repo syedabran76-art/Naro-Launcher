@@ -213,6 +213,13 @@ EXTERNAL_API int pojavInit() {
         printf("Failed to attach Java-side JNIEnv to GLFW thread\n");
         return 0;
     }
+    for (int waitMs = 0; pojav_environ->pojavWindow == NULL && waitMs < 3000; waitMs += 50) {
+        usleep(50000);
+    }
+    if (pojav_environ->pojavWindow == NULL) {
+        printf("EGLBridge: pojavInit aborted because ANativeWindow is NULL\n");
+        return 0;
+    }
     ANativeWindow_acquire(pojav_environ->pojavWindow);
     pojav_environ->savedWidth = ANativeWindow_getWidth(pojav_environ->pojavWindow);
     pojav_environ->savedHeight = ANativeWindow_getHeight(pojav_environ->pojavWindow);

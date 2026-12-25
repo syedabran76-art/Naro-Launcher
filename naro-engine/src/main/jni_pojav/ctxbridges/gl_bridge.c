@@ -121,8 +121,8 @@ void gl_swap_surface(gl_render_window_t* bundle) {
      * to set the bloody height and width to their proper values. They just do it, instantly.
      */
     usleep(750000); // An overkill amount of time to wait for a surface to finish dying
-    int32_t nativeWindowWidth = ANativeWindow_getWidth(pojav_environ->pojavWindow);
-    int32_t nativeWindowHeight = ANativeWindow_getHeight(pojav_environ->pojavWindow);
+    int32_t nativeWindowWidth = pojav_environ->pojavWindow != NULL ? ANativeWindow_getWidth(pojav_environ->pojavWindow) : 0;
+    int32_t nativeWindowHeight = pojav_environ->pojavWindow != NULL ? ANativeWindow_getHeight(pojav_environ->pojavWindow) : 0;
     if ((nativeWindowWidth > 0) || (nativeWindowHeight > 0)) {
         LOGI("Native surface dimensions (%d x %d)\n",
              nativeWindowWidth, nativeWindowHeight);
