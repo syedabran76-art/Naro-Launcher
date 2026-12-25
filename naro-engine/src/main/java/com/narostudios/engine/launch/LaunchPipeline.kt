@@ -239,7 +239,7 @@ class LaunchPipeline(
             else -> "opengles2"
         }
 
-        nb.nativeSetEnv("POJAV_NATIVEDIR", natives.appNativeDir().absolutePath)
+        nb.nativeSetEnv("NARO_NATIVEDIR", natives.appNativeDir().absolutePath)
         nb.nativeSetEnv("HOME", gameDir.absolutePath)
         nb.nativeSetEnv("JAVA_HOME", javaReady.home.absolutePath)
         nb.nativeSetEnv("TMPDIR", context.cacheDir.absolutePath)
@@ -247,8 +247,10 @@ class LaunchPipeline(
         nb.nativeSetEnv("PATH", fullPath)
         nb.nativeSetEnv("ALSOFT_DRIVERS", "opensl")
         nb.nativeSetEnv("NARO_RENDERER", resolvedRenderer.id)
-        nb.nativeSetEnv("AMETHYST_RENDERER", resolvedRenderer.env["AMETHYST_RENDERER"] ?: amethystRenderer)
-        nb.nativeSetEnv("POJAV_RENDERER", resolvedRenderer.env["POJAV_RENDERER"] ?: amethystRenderer)
+        val effectiveAmethystRenderer = resolvedRenderer.env["AMETHYST_RENDERER"]
+            ?: resolvedRenderer.env["POJAV_RENDERER"]
+            ?: amethystRenderer
+        nb.nativeSetEnv("AMETHYST_RENDERER", effectiveAmethystRenderer)
         nb.nativeSetEnv("LIBGL_GLES", glLib.name)
         nb.nativeSetEnv("LIBGL_NAME", glLib.absolutePath)
         nb.nativeSetEnv("POJAVEXEC_EGL", eglLib?.name ?: "libEGL.so")
@@ -268,7 +270,10 @@ class LaunchPipeline(
             nb.nativeSetEnv("NARO_EGL_LIB", eglLib.absolutePath)
         }
         resolvedRenderer.env.forEach { (k, v) ->
-            nb.nativeSetEnv(k, v)
+            when (k) {
+                "POJAV_RENDERER", "POJAV_NATIVEDIR", "POJAV_ENVIRON" -> Unit
+                else -> nb.nativeSetEnv(k, v)
+            }
         }
 
         if (glLib.name.contains("mobileglues", ignoreCase = true) || resolvedRenderer.backendHint == com.narostudios.engine.rendering.RendererBackend.MOBILEGLUES) {
@@ -370,6 +375,7 @@ class LaunchPipeline(
                     lwjglJars = nativeAudit.lwjglAndroidJars.map { it.absolutePath },
                     glLibName = glLib.name,
                     openAlLibPath = if (alHandle != 0L) openAl?.absolutePath else null,
+                    appNativeDir = natives.appNativeDir().absolutePath,
                 )
                 logger.i("Launch", "Starting JVM via Pojav VMLauncher (Java ${javaReady.major}, ${argv.size} args)")
                 listener.onStep(LaunchPipelineStep.MONITOR_PROCESS)

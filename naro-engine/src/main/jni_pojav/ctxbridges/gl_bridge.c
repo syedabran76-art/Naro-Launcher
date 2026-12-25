@@ -59,6 +59,7 @@ gl_render_window_t* gl_init_context(gl_render_window_t *share) {
     gl_render_window_t* bundle = malloc(sizeof(gl_render_window_t));
     memset(bundle, 0, sizeof(gl_render_window_t));
     const char* amethyst_renderer = getenv("AMETHYST_RENDERER");
+    if (!amethyst_renderer) amethyst_renderer = getenv("NARO_RENDERER");
     if (!amethyst_renderer) amethyst_renderer = getenv("POJAV_RENDERER");
     if (!amethyst_renderer) amethyst_renderer = "opengles2";
     int glBit = strncmp(amethyst_renderer, "opengles3_desktopgl", 19) ?  EGL_OPENGL_ES3_BIT : EGL_OPENGL_BIT;

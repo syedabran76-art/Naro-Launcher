@@ -142,6 +142,7 @@ object JvmArgBuilder {
         lwjglJars: List<String>,
         glLibName: String,
         openAlLibPath: String?,
+        appNativeDir: String? = null,
     ): List<String> {
         require(plan.classpath.isNotEmpty()) { "Classpath is empty" }
         val clientJar = plan.classpath.last()
@@ -153,6 +154,9 @@ object JvmArgBuilder {
             add("-Dsun.stdout.encoding=UTF-8")
             add("-Dsun.stderr.encoding=UTF-8")
             add("-Djava.io.tmpdir=$tmpDir")
+            add("-Djna.tmpdir=$tmpDir")
+            add("-Djna.nosys=false")
+            add("-Djna.boot.library.path=${appNativeDir ?: libraryPath}")
             add("-Duser.home=${gameDir.absolutePath}")
             add("-Dos.name=Linux")
             add("-Dos.version=Android-$osVersion")

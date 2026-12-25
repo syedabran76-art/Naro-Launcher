@@ -17,14 +17,16 @@ void* loader_dlopen(char* primaryName, char* secondaryName, int flags) {
 
     dl_handle = dlopen(primaryName, flags);
     if(dl_handle != NULL) return dl_handle;
+    const char* native_dir = getenv("NARO_NATIVEDIR");
+    if (!native_dir) native_dir = getenv("POJAV_NATIVEDIR");
     // Fallback to nsbypass if it didn't work
     if (!app_escapeNs) {
         app_escapeNs = private_create_namespace(
                 "app-escapeNs",
                 NULL,
-                getenv("POJAV_NATIVEDIR"), // append to search path!
+                native_dir, // append to search path!
                 ANDROID_NAMESPACE_TYPE_SHARED, // Inherit from escapeNs paths
-                getenv("POJAV_NATIVEDIR"), // not needed, useless for non-isolate
+                native_dir, // not needed, useless for non-isolate
                 get_escape_namespace(), // Inherit from escapeNs so we get the system lib paths too
                 __builtin_return_address(0));
     }
@@ -41,9 +43,9 @@ void* loader_dlopen(char* primaryName, char* secondaryName, int flags) {
         app_escapeNs = private_create_namespace(
                 "app-escapeNs",
                 NULL,
-                getenv("POJAV_NATIVEDIR"), // append to search path!
+                native_dir, // append to search path!
                 ANDROID_NAMESPACE_TYPE_SHARED, // Inherit from escapeNs paths
-                getenv("POJAV_NATIVEDIR"), // not needed, useless for non-isolate
+                native_dir, // not needed, useless for non-isolate
                 get_escape_namespace(), // Inherit from escapeNs so we get the system lib paths too
                 __builtin_return_address(0));
     }

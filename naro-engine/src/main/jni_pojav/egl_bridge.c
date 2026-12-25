@@ -125,7 +125,8 @@ void* load_turnip_vulkan() {
     if(getenv("POJAV_LOAD_TURNIP") == NULL) return NULL;
     if(g_vulkan_ptr) return g_vulkan_ptr;
 
-    const char* native_dir = getenv("POJAV_NATIVEDIR");
+    const char* native_dir = getenv("NARO_NATIVEDIR");
+    if (!native_dir) native_dir = getenv("POJAV_NATIVEDIR");
     const char* cache_dir = getenv("TMPDIR");
     vulkanLoaderNs = private_create_namespace(
             "vulkan-loader-NS",
