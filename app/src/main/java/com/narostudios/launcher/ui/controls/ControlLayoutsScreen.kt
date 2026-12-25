@@ -77,6 +77,48 @@ fun ControlLayoutsScreen(container: AppContainer) {
 
     val selectedSpec = profile.buttons.firstOrNull { it.id == selectedButtonId }
 
+    val importPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val raw = container.app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Could not read file")
+                val imported = com.narostudios.engine.versions.EngineJson.decodeFromString(
+                    ControlLayoutProfile.serializer(),
+                    raw,
+                )
+                val safeName = imported.name.trim().replace(Regex("[^A-Za-z0-9_-]"), "_")
+                    .ifEmpty { "imported_${System.currentTimeMillis()}" }
+                val finalProfile = imported.copy(name = safeName)
+                store.save(finalProfile)
+                editingName = safeName
+                listTick++
+                notice = BannerTone.Info to "Imported layout '$safeName'"
+            }.onFailure { e ->
+                notice = BannerTone.Error to "Import failed: ${e.message}"
+            }
+        }
+    }
+
+    val exportPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val json = com.narostudios.engine.versions.EngineJson.encodeToString(
+                    ControlLayoutProfile.serializer(),
+                    profile,
+                )
+                container.app.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
+                    ?: error("Could not write file")
+                notice = BannerTone.Info to "Exported '${profile.name}.json'"
+            }.onFailure { e ->
+                notice = BannerTone.Error to "Export failed: ${e.message}"
+            }
+        }
+    }
+
     Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         // Left: Saved layouts list & actions
         Panel(Modifier.width(240.dp).fillMaxHeight()) {
@@ -96,6 +138,10 @@ fun ControlLayoutsScreen(container: AppContainer) {
                         icon = Icons.Rounded.ContentCopy,
                         modifier = Modifier.weight(1f),
                     )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    NaroButton("Import", { importPicker.launch(arrayOf("application/json", "*/*")) }, kind = ButtonKind.Quiet, modifier = Modifier.weight(1f))
+                    NaroButton("Export", { exportPicker.launch("${profile.name}.json") }, kind = ButtonKind.Quiet, modifier = Modifier.weight(1f))
                 }
 
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

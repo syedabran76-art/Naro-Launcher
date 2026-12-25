@@ -67,7 +67,19 @@ object PerformanceProfiles {
      * phones. Flags unsupported by Java 8 are only added on 11+.
      */
     fun jvmArgs(javaMajor: Int): List<String> = buildList {
-        add("-XX:+UseSerialGC")
+        if (javaMajor >= 17) {
+            add("-XX:+UseG1GC")
+            add("-XX:+ParallelRefProcEnabled")
+            add("-XX:MaxGCPauseMillis=50")
+            add("-XX:+UnlockExperimentalVMOptions")
+            add("-XX:G1NewSizePercent=20")
+            add("-XX:G1MaxNewSizePercent=40")
+            add("-XX:G1HeapRegionSize=16M")
+            add("-XX:G1ReservePercent=15")
+            add("-XX:G1HeapWastePercent=5")
+        } else {
+            add("-XX:+UseSerialGC")
+        }
         add("-Dfile.encoding=UTF-8")
         add("-Djava.awt.headless=true")
         if (javaMajor >= 11) add("-XX:-UsePerfData")

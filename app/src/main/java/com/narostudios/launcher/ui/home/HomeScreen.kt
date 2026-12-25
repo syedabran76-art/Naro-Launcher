@@ -167,6 +167,20 @@ fun HomeScreen(
 ) {
     val vm = naroViewModel(container) { HomeViewModel(it) }
     val ui by vm.ui.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    androidx.compose.runtime.LaunchedEffect(lifecycleOwner, ui.launchState) {
+        val handed = ui.launchState as? LaunchState.HandedOff ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val res = withContext(Dispatchers.IO) { container.sessions.result(handed.sessionId) }
+                if (res != null) {
+                    vm.dismissLaunch()
+                    break
+                }
+                delay(1000)
+            }
+        }
+    }
     val active = ui.downloads.filter {
         it.state == DownloadState.RUNNING || it.state == DownloadState.QUEUED || it.state == DownloadState.FAILED
     }
@@ -526,8 +540,8 @@ private fun ActionMenu(
         Column(
             modifier = Modifier
                 .then(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize().verticalScroll(rememberScrollState()))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // 1. Account Avatar Row
             Row(
@@ -536,14 +550,14 @@ private fun ActionMenu(
                     .clip(Naro.CutSmall)
                     .background(Naro.PanelHigh.copy(alpha = 0.7f))
                     .clickable(onClick = onGoProfiles)
-                    .padding(10.dp),
+                    .padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 PlayerFaceAvatar(
                     name = ui.account?.name,
                     skinPath = ui.account?.skinPath,
-                    size = 42.dp,
+                    size = 38.dp,
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(

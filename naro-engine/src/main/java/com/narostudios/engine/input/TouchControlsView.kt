@@ -185,9 +185,21 @@ class TouchControlsView(
     var onOpenKeyboard: (() -> Unit)? = null
 
     private val cursorPath = android.graphics.Path()
+    private val arrowBitmap: android.graphics.Bitmap? by lazy {
+        val id = resources.getIdentifier("img_mouse_pointer_arrow", "drawable", context.packageName)
+        if (id != 0) android.graphics.BitmapFactory.decodeResource(resources, id) else null
+    }
+    private val cursorDestRect = RectF()
 
     private fun drawVirtualCursor(c: Canvas) {
         if (!cursorInitialized) return
+        val bmp = arrowBitmap
+        if (bmp != null) {
+            val size = 22f * d
+            cursorDestRect.set(cursorViewX, cursorViewY, cursorViewX + size, cursorViewY + size)
+            c.drawBitmap(bmp, null, cursorDestRect, null)
+            return
+        }
         val s = 14f * d
         cursorPath.reset()
         cursorPath.moveTo(cursorViewX, cursorViewY)

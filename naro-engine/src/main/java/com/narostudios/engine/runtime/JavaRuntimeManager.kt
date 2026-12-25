@@ -227,6 +227,74 @@ class JavaRuntimeManager(
     }
 
     /**
+     * Installs an Android ARM64 Java runtime from split `.tar.xz` streams (`universal.tar.xz` + `bin-arm64.tar.xz`)
+     * bundled in APK assets.
+     */
+    suspend fun installFromSplitTarXz(
+        major: Int,
+        streams: List<InputStream>,
+        source: String = "bundled-assets",
+        onProgress: (String) -> Unit = {},
+    ): JavaRuntimeStatus.Ready = withContext(Dispatchers.IO) {
+        paths.javaRuntimesDir.mkdirs()
+        val target = paths.javaHome(major)
+        val staging = File(paths.javaRuntimesDir, ".staging-jre$major")
+        val backup = File(paths.javaRuntimesDir, ".backup-jre$major")
+        staging.deleteRecursively()
+        staging.mkdirs()
+
+        try {
+            streams.forEachIndexed { idx, raw ->
+                onProgress("Extracting Java $major runtime (${idx + 1}/${streams.size})")
+                extractTarXz(BufferedInputStream(raw, 64 * 1024), staging)
+            }
+
+            val children = staging.listFiles()?.toList().orEmpty()
+            val effectiveRoot = if (children.size == 1 && children[0].isDirectory && findLib(children[0], "libjvm.so") != null) {
+                children[0]
+            } else {
+                staging
+            }
+
+            val libJvm = findLib(effectiveRoot, "libjvm.so")
+                ?: throw EngineException.Unsupported("Bundled Java $major archive does not contain libjvm.so")
+            val jvmElf = ElfInspector.inspect(libJvm)
+            if (!jvmElf.isAndroidArm64) {
+                throw EngineException.Blocked(
+                    EngineBlockReason.INCOMPATIBLE_ARCHITECTURE,
+                    "Rejected bundled Java $major: libjvm.so is ${jvmElf.archName}, expected arm64-v8a.",
+                )
+            }
+            markBinariesExecutable(effectiveRoot)
+            val meta = JavaRuntimeMetadata(
+                major = major,
+                arch = "arm64-v8a",
+                source = source,
+                installedAtMillis = System.currentTimeMillis(),
+            )
+            File(effectiveRoot, META_FILE).writeText(EngineJson.encodeToString(JavaRuntimeMetadata.serializer(), meta))
+
+            backup.deleteRecursively()
+            if (target.exists() && !target.renameTo(backup)) {
+                target.deleteRecursively()
+            }
+            if (!effectiveRoot.renameTo(target)) {
+                effectiveRoot.copyRecursively(target, overwrite = true)
+            }
+            backup.deleteRecursively()
+            staging.deleteRecursively()
+            inspectRuntime(major) as? JavaRuntimeStatus.Ready
+                ?: throw EngineException.Unsupported("Bundled Java $major validation failed")
+        } catch (t: Throwable) {
+            if (!target.exists() && backup.exists()) {
+                backup.renameTo(target)
+            }
+            staging.deleteRecursively()
+            throw t
+        }
+    }
+
+    /**
      * Installs an Android ARM64 Java runtime from a `.tar.xz` or `.zip` stream into `runtimes/java/jre<major>`.
      * Auto-detects format by magic bytes (when [isZip] is null), verifies archive safety, ELF64 AArch64 libs,
      * and Java major version, and swaps atomically so an existing working runtime is preserved on failure.
@@ -390,7 +458,19 @@ class JavaRuntimeManager(
     }
 
     fun defaultJvmFlags(javaMajor: Int): List<String> = buildList {
-        add("-XX:+UseSerialGC")
+        if (javaMajor >= 17) {
+            add("-XX:+UseG1GC")
+            add("-XX:+ParallelRefProcEnabled")
+            add("-XX:MaxGCPauseMillis=50")
+            add("-XX:+UnlockExperimentalVMOptions")
+            add("-XX:G1NewSizePercent=20")
+            add("-XX:G1MaxNewSizePercent=40")
+            add("-XX:G1HeapRegionSize=16M")
+            add("-XX:G1ReservePercent=15")
+            add("-XX:G1HeapWastePercent=5")
+        } else {
+            add("-XX:+UseSerialGC")
+        }
         add("-Dfile.encoding=UTF-8")
         add("-Djava.awt.headless=true")
         if (javaMajor >= 11) add("-XX:-UsePerfData")
