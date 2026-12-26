@@ -88,6 +88,11 @@ class NaroApp : Application() {
                 logPreviousExit()
                 val n = container.crashReporter.recoverDeadSessions()
                 if (n > 0) NaroLog.w("Crash", "Recovered $n launch session(s) whose game process ended without a result")
+                runCatching {
+                    container.naroEngine.lwjgl.installFromAssetsIfNeeded(this@NaroApp)
+                }.onFailure { e ->
+                    NaroLog.w("LWJGL", "Failed to extract bundled LWJGL 3.3.3 JARs: ${e.message}")
+                }
                 com.narostudios.launcher.launcher.runtimes.BundledRuntimeExtractor.extractMissing(
                     this@NaroApp,
                     container.naroEngine.runtimes,

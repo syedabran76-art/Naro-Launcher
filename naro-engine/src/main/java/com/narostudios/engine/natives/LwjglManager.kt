@@ -31,14 +31,18 @@ sealed interface LwjglBundleStatus {
 class LwjglManager(
     private val paths: EnginePaths,
     private val downloader: ParallelDownloader? = null,
+    private val appNativeDir: File? = null,
 ) {
     fun inspect(): LwjglBundleStatus {
         val jarsPresent = paths.lwjglDir.listFiles()?.filter { it.isFile && it.name.endsWith(".jar") }?.map { it.name }?.toSet().orEmpty()
-        val nativesPresent = paths.nativesDir.listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".so") && ElfInspector.inspect(it).isAndroidArm64 }
-            ?.map { it.name }
-            ?.toSet()
-            .orEmpty()
+        val nativesPresent = buildSet {
+            for (dir in listOfNotNull(appNativeDir, paths.nativesDir)) {
+                if (!dir.isDirectory) continue
+                dir.listFiles()
+                    ?.filter { it.isFile && it.name.endsWith(".so") && ElfInspector.inspect(it).isAndroidArm64 }
+                    ?.forEach { add(it.name) }
+            }
+        }
 
         if (jarsPresent.isEmpty() && nativesPresent.none { it.startsWith("liblwjgl") }) {
             return LwjglBundleStatus.Missing
@@ -55,6 +59,36 @@ class LwjglManager(
         } else {
             LwjglBundleStatus.Incomplete(missingJars, missingNatives)
         }
+    }
+
+    suspend fun installFromAssetsIfNeeded(context: android.content.Context): LwjglBundleStatus = withContext(Dispatchers.IO) {
+        paths.ensureBaseDirs()
+        val assetFiles = runCatching { context.assets.list("lwjgl3")?.toSet().orEmpty() }.getOrDefault(emptySet())
+        for (jar in LwjglCatalog.jars) {
+            if (jar.fileName !in assetFiles) continue
+            val dest = SafePath.resolve(paths.lwjglDir, jar.fileName)
+            if (dest.isFile && dest.length() == jar.sizeBytes && Hashing.sha256(dest).equals(jar.sha256, ignoreCase = true)) {
+                continue
+            }
+            val tmp = File(paths.lwjglDir, ".${jar.fileName}.tmp")
+            try {
+                context.assets.open("lwjgl3/${jar.fileName}").use { input ->
+                    tmp.outputStream().buffered().use { out -> input.copyTo(out) }
+                }
+                val actualSha = Hashing.sha256(tmp)
+                if (!actualSha.equals(jar.sha256, ignoreCase = true)) {
+                    throw EngineException.Integrity("SHA-256 mismatch for bundled ${jar.fileName}")
+                }
+                if (dest.exists()) dest.delete()
+                if (!tmp.renameTo(dest)) {
+                    tmp.copyTo(dest, overwrite = true)
+                    tmp.delete()
+                }
+            } finally {
+                if (tmp.exists()) tmp.delete()
+            }
+        }
+        inspect()
     }
 
     suspend fun downloadAndInstall(onProgress: suspend (EngineProgress) -> Unit = {}): LwjglBundleStatus.Ready {

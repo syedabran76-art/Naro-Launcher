@@ -75,7 +75,11 @@ class NaroEngine(
     val versions = VersionManager(http, paths, downloader, assets, config.maxConcurrentDownloads)
     val runtimes = JavaRuntimeManager(paths, downloader)
     val natives = NativeLibraryManager(context, paths)
-    val lwjgl = com.narostudios.engine.natives.LwjglManager(paths, downloader)
+    val lwjgl = com.narostudios.engine.natives.LwjglManager(
+        paths = paths,
+        downloader = downloader,
+        appNativeDir = context.applicationInfo?.nativeLibraryDir?.let(::File),
+    )
     val renderers = RendererManager(paths, downloader)
     val auth = MicrosoftAuthService(http, config.microsoftClientId, tokenStorage)
     val profiles = ProfileManager(profileStore ?: com.narostudios.engine.profiles.JsonProfileStore(paths), auth)

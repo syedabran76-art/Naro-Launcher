@@ -259,10 +259,16 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         lwjglBusy.value = true
         lwjglProgress.value = com.narostudios.engine.core.EngineProgress("Preparing LWJGL 3.3.3 (ARM64)")
         try {
-            com.narostudios.launcher.diag.NaroLog.i("LWJGL", "Downloading verified Android ARM64 LWJGL 3.3.3 + OpenAL")
-            val ready = c.naroEngine.downloadLwjgl3 { p -> lwjglProgress.value = p }
+            com.narostudios.launcher.diag.NaroLog.i("LWJGL", "Installing bundled Android ARM64 LWJGL 3.3.3 + OpenAL")
+            val bundled = c.naroEngine.lwjgl.installFromAssetsIfNeeded(c.app)
+            val ready = if (bundled is com.narostudios.engine.natives.LwjglBundleStatus.Ready) {
+                bundled
+            } else {
+                com.narostudios.launcher.diag.NaroLog.i("LWJGL", "Downloading verified Android ARM64 LWJGL 3.3.3 + OpenAL")
+                c.naroEngine.downloadLwjgl3 { p -> lwjglProgress.value = p }
+            }
             com.narostudios.launcher.diag.NaroLog.i("LWJGL", "LWJGL 3.3.3 ready: ${ready.jarCount} JARs, ${ready.nativeCount} ARM64 natives, openal=${ready.hasOpenAl}")
-            notice.value = BannerTone.Info to "LWJGL 3.3.3 (${ready.jarCount} JARs, ${ready.nativeCount} ARM64 libs${if (ready.hasOpenAl) ", OpenAL" else ""}) downloaded, SHA-256 verified, and ready."
+            notice.value = BannerTone.Info to "LWJGL 3.3.3 (${ready.jarCount} JARs, ${ready.nativeCount} ARM64 libs${if (ready.hasOpenAl) ", OpenAL" else ""}) SHA-256 verified and ready."
         } catch (e: Exception) {
             com.narostudios.launcher.diag.NaroLog.e("LWJGL", "LWJGL 3.3.3 download failed", e)
             notice.value = BannerTone.Error to "LWJGL 3.3.3 download failed: ${e.userMessage()}"
