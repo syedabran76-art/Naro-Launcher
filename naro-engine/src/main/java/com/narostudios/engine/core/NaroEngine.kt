@@ -63,6 +63,7 @@ class NaroEngine(
     val paths = EnginePaths(rootDir, cacheDir)
     val logger = EngineLogger(File(paths.logsDir, "naro-engine.log"))
     val http: OkHttpClient = OkHttpClient.Builder()
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 8; maxRequests = 64 })
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .addInterceptor { chain ->

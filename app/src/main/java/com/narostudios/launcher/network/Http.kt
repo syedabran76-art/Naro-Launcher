@@ -19,6 +19,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 const val USER_AGENT = "NaroStudios/naro-launcher/0.1.0 (github.com/naro-studios/naro-launcher)"
 
 fun buildHttpClient(): OkHttpClient = OkHttpClient.Builder()
+    .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 8; maxRequests = 64 })
     .connectTimeout(15, TimeUnit.SECONDS)
     .readTimeout(30, TimeUnit.SECONDS)
     .callTimeout(0, TimeUnit.SECONDS)
