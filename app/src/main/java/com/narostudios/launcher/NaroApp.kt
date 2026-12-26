@@ -48,9 +48,20 @@ class NaroApp : Application() {
         val tag = if (main) "main" else "game"
         container = AppContainer(this)
         NaroLog.init(container.logsDir, tag)
-        NaroLog.mirror = { e -> android.util.Log.println(when (e.severity) {
-            com.narostudios.launcher.diag.Severity.DEBUG -> android.util.Log.DEBUG; com.narostudios.launcher.diag.Severity.INFO -> android.util.Log.INFO
-            com.narostudios.launcher.diag.Severity.WARNING -> android.util.Log.WARN; else -> android.util.Log.ERROR }, "Naro/${e.component}", e.message) }
+        NaroLog.mirror = { e ->
+            if (e.component != "Minecraft") {
+                android.util.Log.println(
+                    when (e.severity) {
+                        com.narostudios.launcher.diag.Severity.DEBUG -> android.util.Log.DEBUG
+                        com.narostudios.launcher.diag.Severity.INFO -> android.util.Log.INFO
+                        com.narostudios.launcher.diag.Severity.WARNING -> android.util.Log.WARN
+                        else -> android.util.Log.ERROR
+                    },
+                    "Naro/${e.component}",
+                    e.message,
+                )
+            }
+        }
         val pkg = packageManager.getPackageInfo(packageName, 0)
         NaroLog.i("App", "Process started: $tag (pid ${android.os.Process.myPid()}), NARO ${pkg.versionName}, Android ${Build.VERSION.RELEASE} SDK ${Build.VERSION.SDK_INT}, ${Build.MANUFACTURER} ${Build.MODEL}, ABIs ${Build.SUPPORTED_ABIS.joinToString()}")
         installCrashHandler(tag)

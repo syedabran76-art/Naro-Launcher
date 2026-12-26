@@ -25,6 +25,8 @@ object NaroLog {
     @Volatile private var rolling: RollingFile? = null
     @Volatile private var sessionLog: File? = null
     @Volatile private var sessionBytes = 0L
+    private var sessionStreamFile: File? = null
+    private var sessionStream: java.io.BufferedOutputStream? = null
     @Volatile var mirror: ((LogEntry) -> Unit)? = null
 
     private class Flush(val latch: CountDownLatch)
@@ -39,7 +41,10 @@ object NaroLog {
         Thread({ loop() }, "naro-log-writer").apply { isDaemon = true; start() }
     }
 
-    fun attachSession(file: File?) { sessionLog = file; sessionBytes = file?.takeIf { it.exists() }?.length() ?: 0L }
+    fun attachSession(file: File?) {
+        sessionLog = file
+        sessionBytes = file?.takeIf { it.exists() }?.length() ?: 0L
+    }
 
     fun log(severity: Severity, component: String, message: String, t: Throwable? = null) {
         val e = LogEntry(System.currentTimeMillis(), severity, component, message, t?.let { LogFormat.stackTraceOf(it) })
@@ -67,27 +72,63 @@ object NaroLog {
         while (true) {
             try {
                 when (val item = queue.take()) {
-                    is Flush -> item.latch.countDown()
+                    is Flush -> {
+                        flushSessionStream()
+                        item.latch.countDown()
+                    }
                     is LogEntry -> write(item)
                 }
                 val d = dropped.getAndSet(0)
                 if (d > 0) write(LogEntry(System.currentTimeMillis(), Severity.WARNING, "Log", "$d log entries were dropped (queue full)"))
-            } catch (_: InterruptedException) { return } catch (_: Throwable) { /* never let logging kill the app */ }
+                if (queue.isEmpty()) flushSessionStream()
+            } catch (_: InterruptedException) {
+                closeSessionStream()
+                return
+            } catch (_: Throwable) { /* never let logging kill the app */ }
         }
+    }
+
+    private fun ensureSessionStream(sf: File): java.io.BufferedOutputStream {
+        val current = sessionStream
+        if (current != null && sessionStreamFile == sf) return current
+        closeSessionStream()
+        sf.parentFile?.mkdirs()
+        return java.io.BufferedOutputStream(FileOutputStream(sf, true), 8192).also {
+            sessionStream = it
+            sessionStreamFile = sf
+        }
+    }
+
+    private fun flushSessionStream() {
+        try { sessionStream?.flush() } catch (_: Throwable) {}
+    }
+
+    private fun closeSessionStream() {
+        try { sessionStream?.flush() } catch (_: Throwable) {}
+        try { sessionStream?.close() } catch (_: Throwable) {}
+        sessionStream = null
+        sessionStreamFile = null
     }
 
     private fun write(e: LogEntry) {
         val line = Redactor.redact(LogFormat.format(e)) + "\n"
         rolling?.append(line)
-        val sf = sessionLog ?: return
-        if (sessionBytes + line.length > LogRotation.MAX_SESSION_LOG_BYTES) {
+        val sf = sessionLog
+        if (sf == null) {
+            closeSessionStream()
+            return
+        }
+        val bytes = line.toByteArray(Charsets.UTF_8)
+        if (sessionBytes + bytes.size > LogRotation.MAX_SESSION_LOG_BYTES) {
             if (sessionBytes <= LogRotation.MAX_SESSION_LOG_BYTES) {   // write the notice once
                 sessionBytes = LogRotation.MAX_SESSION_LOG_BYTES + 1
-                FileOutputStream(sf, true).use { it.write("${LogFormat.format(LogEntry(System.currentTimeMillis(), Severity.WARNING, "Log", "Session log size limit reached; later entries are only in the launcher log"))}\n".toByteArray()) }
+                val notice = "${LogFormat.format(LogEntry(System.currentTimeMillis(), Severity.WARNING, "Log", "Session log size limit reached; later entries are only in the launcher log"))}\n"
+                ensureSessionStream(sf).write(notice.toByteArray(Charsets.UTF_8))
+                flushSessionStream()
             }
             return
         }
-        FileOutputStream(sf, true).use { it.write(line.toByteArray(Charsets.UTF_8)) }
-        sessionBytes += line.length
+        ensureSessionStream(sf).write(bytes)
+        sessionBytes += bytes.size
     }
 }

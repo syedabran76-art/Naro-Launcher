@@ -737,6 +737,48 @@ class GameActivity : ComponentActivity() {
         )
     }
 
+    private val consoleBatchLock = Any()
+    private val pendingConsoleLines = ArrayDeque<ConsoleLine>(64)
+    private var pendingSessionState: SessionState? = null
+    private val consoleFlushScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private val flushConsoleRunnable = Runnable {
+        consoleFlushScheduled.set(false)
+        val batch: List<ConsoleLine>
+        val nextState: SessionState?
+        synchronized(consoleBatchLock) {
+            batch = if (pendingConsoleLines.isEmpty()) emptyList() else ArrayList(pendingConsoleLines)
+            pendingConsoleLines.clear()
+            nextState = pendingSessionState
+            pendingSessionState = null
+        }
+        if (batch.isNotEmpty()) {
+            val overflow = (consoleLines.size + batch.size) - consoleBuffer.maxLines
+            if (overflow > 0) {
+                val drop = overflow.coerceAtMost(consoleLines.size)
+                repeat(drop) { consoleLines.removeAt(0) }
+            }
+            consoleLines.addAll(batch.takeLast(consoleBuffer.maxLines))
+        }
+        if (nextState != null) {
+            consoleSessionState = nextState
+            if (nextState.launched) {
+                consoleMinimized = true
+            }
+        }
+    }
+
+    private fun enqueueConsoleUpdate(entry: ConsoleLine, updatedState: SessionState? = null) {
+        synchronized(consoleBatchLock) {
+            if (pendingConsoleLines.size >= consoleBuffer.maxLines) pendingConsoleLines.removeFirst()
+            pendingConsoleLines.addLast(entry)
+            if (updatedState != null) pendingSessionState = updatedState
+        }
+        if (consoleFlushScheduled.compareAndSet(false, true)) {
+            ui.postDelayed(flushConsoleRunnable, 60L)
+        }
+    }
+
     private fun onGameLine(line: String) {
         val sev = LiveConsoleBuffer.classifySeverity(line)
         val entry = consoleBuffer.append(line, sev)
@@ -746,18 +788,7 @@ class GameActivity : ComponentActivity() {
             container.sessions.appendStage(sessionId, hit.stage, hit.status, hit.detail)
         }
         val updatedState = if (hit != null) SessionTracker.derive(container.sessions.events(sessionId)) else null
-        ui.post {
-            if (consoleLines.size >= consoleBuffer.maxLines) {
-                consoleLines.removeAt(0)
-            }
-            consoleLines.add(entry)
-            if (updatedState != null) {
-                consoleSessionState = updatedState
-                if (updatedState.launched) {
-                    consoleMinimized = true
-                }
-            }
-        }
+        enqueueConsoleUpdate(entry, updatedState)
     }
 
     private val engineLogListener: (com.narostudios.engine.logging.EngineLogEntry) -> Unit = { entry ->
@@ -769,14 +800,12 @@ class GameActivity : ComponentActivity() {
         }
         NaroLog.log(sev, entry.tag, entry.message)
         val line = consoleBuffer.append("[${entry.tag}] ${entry.message}", sev)
-        ui.post {
-            if (consoleLines.size >= consoleBuffer.maxLines) consoleLines.removeAt(0)
-            consoleLines.add(line)
-        }
+        enqueueConsoleUpdate(line)
     }
 
     private fun handleExit(code: Int, reason: String?) {
         if (!exited.compareAndSet(false, true)) return
+        ui.post(flushConsoleRunnable)
         NaroLog.i("Game", "Engine reported exit: code=$code reason=${reason ?: "none"}")
         engine.logger.removeListener(engineLogListener)
         val finalizeThread = Thread({
