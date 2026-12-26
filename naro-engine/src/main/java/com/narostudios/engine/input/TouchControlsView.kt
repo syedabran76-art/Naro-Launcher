@@ -121,9 +121,9 @@ class TouchControlsView(
             val cy = b.spec.normY * h
             b.rect.set(cx - bw / 2f, cy - bh / 2f, cx + bw / 2f, cy + bh / 2f)
         }
-        joyCenterX = 0.13f * w
-        joyCenterY = 0.72f * h
-        joyRadius = 62f * d * s
+        joyCenterX = profile.joystickNormX * w
+        joyCenterY = profile.joystickNormY * h
+        joyRadius = (profile.joystickSizeDp / 2f) * d * s
         if (joyPointer == -1) {
             joyKnobX = joyCenterX
             joyKnobY = joyCenterY
@@ -143,32 +143,62 @@ class TouchControlsView(
     private fun isMovementButton(b: ActiveButton): Boolean =
         profile.useVirtualJoystick && b.spec.id in setOf("w", "a", "s", "d")
 
+    private fun isButtonVisible(b: ActiveButton): Boolean {
+        if (isMovementButton(b)) return false
+        if (editMode) return true
+        return if (grabbed) b.spec.displayInGame else b.spec.displayInMenu
+    }
+
+    private val customFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val customStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
     override fun onDraw(c: Canvas) {
         if (!controlsVisible && !editMode) {
             if (!grabbed || profile.virtualMouseMode) drawVirtualCursor(c)
             return
         }
-        val alpha = (profile.opacity * 255).toInt().coerceIn(25, 255)
-        fill.color = (alpha shl 24) or 0x222624
-        pressedFill.color = (alpha shl 24) or 0xFF7A3D
-        editFill.color = (alpha shl 24) or 0x3D9EFF
-        stroke.color = (alpha shl 24) or 0xFFFFFF
-        textPaint.color = (alpha shl 24) or 0xFFFFFF
+        val baseAlpha = (profile.opacity * 255).toInt().coerceIn(25, 255)
+        fill.color = (baseAlpha shl 24) or 0x222624
+        pressedFill.color = (baseAlpha shl 24) or 0xFF7A3D
+        editFill.color = (baseAlpha shl 24) or 0x3D9EFF
+        stroke.color = (baseAlpha shl 24) or 0xFFFFFF
+        textPaint.color = (baseAlpha shl 24) or 0xFFFFFF
         textPaint.textSize = 12 * d * profile.scale
 
         for (b in activeButtons) {
-            if (isMovementButton(b)) continue
+            if (!isButtonVisible(b)) continue
             val act = b.spec.action
             val isOn = held.containsValue(b) ||
                 (act is ControlAction.ToggleKey && act.glfwKeycode in toggled)
+            val btnAlpha = ((profile.opacity * b.spec.opacity) * 255f).toInt().coerceIn(20, 255)
             val paint = when {
                 editMode && b.spec.id == selectedButtonId -> pressedFill
                 editMode -> editFill
                 isOn -> pressedFill
+                b.spec.bgColor != null -> {
+                    val rgb = b.spec.bgColor!! and 0x00FFFFFF
+                    val srcA = (b.spec.bgColor!! ushr 24) and 0xFF
+                    val effA = if (srcA == 0) btnAlpha else ((srcA * profile.opacity * b.spec.opacity).toInt().coerceIn(20, 255))
+                    customFill.color = (effA shl 24) or rgb
+                    customFill
+                }
                 else -> fill
             }
-            c.drawRoundRect(b.rect, 10 * d, 10 * d, paint)
-            c.drawRoundRect(b.rect, 10 * d, 10 * d, stroke)
+            val radius = (b.spec.cornerRadiusDp * d * profile.scale)
+                .coerceAtMost(minOf(b.rect.width(), b.rect.height()) / 2f)
+            c.drawRoundRect(b.rect, radius, radius, paint)
+            val sw = b.spec.strokeWidthDp * d
+            if (sw > 0.1f) {
+                val sc = b.spec.strokeColor
+                if (sc != null) {
+                    customStroke.color = (btnAlpha shl 24) or (sc and 0x00FFFFFF)
+                    customStroke.strokeWidth = sw
+                    c.drawRoundRect(b.rect, radius, radius, customStroke)
+                } else {
+                    c.drawRoundRect(b.rect, radius, radius, stroke)
+                }
+            }
+            textPaint.color = (btnAlpha.coerceAtLeast(120) shl 24) or 0xFFFFFF
             c.drawText(b.spec.label, b.rect.centerX(), b.rect.centerY() + textPaint.textSize / 3f, textPaint)
         }
 
@@ -229,7 +259,9 @@ class TouchControlsView(
     }
 
     private fun hitButton(x: Float, y: Float): ActiveButton? =
-        activeButtons.firstOrNull { !isMovementButton(it) && it.rect.contains(x, y) }
+        activeButtons.lastOrNull {
+            isButtonVisible(it) && (editMode || !it.spec.passThru) && it.rect.contains(x, y)
+        }
 
     private fun hitHotbar(x: Float, y: Float): Int {
         if (!profile.showHotbar) return -1
@@ -264,6 +296,10 @@ class TouchControlsView(
             is ControlAction.Key -> {
                 b.nativePushKey(action.glfwKeycode, 0, pressed)
                 if (pressed && action.charCode != 0) b.nativePushChar(action.charCode)
+            }
+            is ControlAction.MultiKey -> {
+                val seq = if (pressed) action.keycodes else action.keycodes.asReversed()
+                seq.forEach { kc -> b.nativePushKey(kc, 0, pressed) }
             }
             is ControlAction.ToggleKey -> {
                 if (pressed) {

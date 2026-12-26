@@ -17,6 +17,9 @@ sealed interface ControlAction {
     data class Scroll(val yDelta: Float) : ControlAction
 
     @Serializable
+    data class MultiKey(val keycodes: List<Int>) : ControlAction
+
+    @Serializable
     data object ToggleHud : ControlAction
 
     @Serializable
@@ -37,6 +40,14 @@ data class ControlButtonSpec(
     val normY: Float,
     val widthDp: Float = 56f,
     val heightDp: Float = 56f,
+    val bgColor: Int? = null,
+    val strokeColor: Int? = null,
+    val strokeWidthDp: Float = 1.4f,
+    val cornerRadiusDp: Float = 10f,
+    val opacity: Float = 1.0f,
+    val displayInGame: Boolean = true,
+    val displayInMenu: Boolean = true,
+    val passThru: Boolean = false,
 )
 
 @Serializable
@@ -48,6 +59,9 @@ data class ControlLayoutProfile(
     val showHotbar: Boolean = true,
     val useVirtualJoystick: Boolean = false,
     val virtualMouseMode: Boolean = false,
+    val joystickNormX: Float = 0.13f,
+    val joystickNormY: Float = 0.72f,
+    val joystickSizeDp: Float = 124f,
     val buttons: List<ControlButtonSpec> = defaultButtons(),
 ) {
     companion object {

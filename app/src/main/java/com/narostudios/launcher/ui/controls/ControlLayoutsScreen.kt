@@ -82,19 +82,19 @@ fun ControlLayoutsScreen(container: AppContainer) {
     ) { uri ->
         if (uri != null) {
             runCatching {
-                val raw = container.app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                val cr = container.app.contentResolver
+                val raw = cr.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                     ?: error("Could not read file")
-                val imported = com.narostudios.engine.versions.EngineJson.decodeFromString(
-                    ControlLayoutProfile.serializer(),
-                    raw,
-                )
-                val safeName = imported.name.trim().replace(Regex("[^A-Za-z0-9_-]"), "_")
-                    .ifEmpty { "imported_${System.currentTimeMillis()}" }
-                val finalProfile = imported.copy(name = safeName)
-                store.save(finalProfile)
-                editingName = safeName
+                val docName = cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "imported_${System.currentTimeMillis()}"
+                val imported = com.narostudios.engine.input.ZalithControlImporter.parse(raw, docName)
+                store.save(imported)
+                editingName = imported.name
+                profile = imported
                 listTick++
-                notice = BannerTone.Info to "Imported layout '$safeName'"
+                scope.launch { container.settings.setControlLayout(imported.name) }
+                notice = BannerTone.Info to "Imported '${imported.name}' (${imported.buttons.size} buttons) and set active"
             }.onFailure { e ->
                 notice = BannerTone.Error to "Import failed: ${e.message}"
             }
