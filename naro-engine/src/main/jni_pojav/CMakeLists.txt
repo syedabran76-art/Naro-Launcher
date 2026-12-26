@@ -3,6 +3,7 @@ project("pojavexec" C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+add_link_options(-Wl,-z,max-page-size=16384)
 
 find_package(bytehook REQUIRED CONFIG)
 
