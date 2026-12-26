@@ -344,11 +344,11 @@ class TouchControlsView(
         }
         val nx = dx / maxDist
         val ny = dy / maxDist
-        val newW = ny < -0.30f
-        val newS = ny > 0.30f
-        val newA = nx < -0.30f
-        val newD = nx > 0.30f
-        val newSprint = newW && dist >= maxDist * 0.88f
+        val newW = ny < -0.22f
+        val newS = ny > 0.22f
+        val newA = nx < -0.22f
+        val newD = nx > 0.22f
+        val newSprint = newW && dist >= maxDist * 0.85f
         if (newW != joyW) { joyW = newW; b.nativePushKey(GlfwKeycodes.KEY_W, 0, newW) }
         if (newS != joyS) { joyS = newS; b.nativePushKey(GlfwKeycodes.KEY_S, 0, newS) }
         if (newA != joyA) { joyA = newA; b.nativePushKey(GlfwKeycodes.KEY_A, 0, newA) }
@@ -435,6 +435,15 @@ class TouchControlsView(
                     if (pid == joyPointer) {
                         updateJoystick(x, y)
                         invalidate()
+                    } else if (held[pid]?.spec?.swipeable == true) {
+                        val cur = held[pid]
+                        val next = if (controlsVisible) hitButton(x, y) else null
+                        if (next != null && next !== cur && next.spec.swipeable) {
+                            if (cur != null) triggerAction(cur.spec.action, false)
+                            held[pid] = next
+                            triggerAction(next.spec.action, true)
+                            invalidate()
+                        }
                     } else if (pid == lookPointer) {
                         if (profile.virtualMouseMode) {
                             val dx = (x - lastX) * profile.sensitivity

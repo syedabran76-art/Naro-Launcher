@@ -499,10 +499,10 @@ private fun EngineStatusCard(
 
     Panel(
         modifier = Modifier.fillMaxWidth(),
-        accent = if (ready) Naro.Lichen.copy(alpha = 0.4f) else Naro.Amber.copy(alpha = 0.45f),
+        accent = if (ready) Naro.Line else Naro.Amber.copy(alpha = 0.45f),
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -513,7 +513,7 @@ private fun EngineStatusCard(
                 }
                 Text(
                     if (ready) {
-                        "${ui.selectedRendererId} · LWJGL3 (${audit.lwjglNativeLibs.size} ARM64 libs) · Bridge ready"
+                        "${ui.selectedRendererId.removePrefix("apk:").removePrefix("custom:")} · LWJGL3 (${audit.lwjglNativeLibs.size} ARM64 libs) · Optimized"
                     } else {
                         (backendStatus as? BackendStatus.Missing)?.reason ?: "Check renderer, LWJGL3, or Java runtime in Settings."
                     },

@@ -48,6 +48,7 @@ data class ControlButtonSpec(
     val displayInGame: Boolean = true,
     val displayInMenu: Boolean = true,
     val passThru: Boolean = false,
+    val swipeable: Boolean = false,
 )
 
 @Serializable

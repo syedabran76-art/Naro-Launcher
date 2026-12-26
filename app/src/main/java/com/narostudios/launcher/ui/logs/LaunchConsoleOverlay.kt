@@ -49,6 +49,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val ANSI_ESCAPE_REGEX = Regex("\u001B\\[[0-9;]*[A-Za-z]")
+
 data class ConsoleLine(
     val id: Long,
     val timestampMs: Long,
@@ -222,16 +224,14 @@ fun LaunchConsoleOverlay(
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 itemsIndexed(lines, key = { _, item -> item.id }) { _, item ->
-                                    val color = when (item.severity) {
-                                        Severity.FATAL -> Color(0xFFFF6B4A)
-                                        Severity.ERROR -> Color(0xFFFF8A80)
-                                        Severity.WARNING -> Color(0xFFFFD180)
-                                        Severity.INFO -> Color(0xFFF5F5F5)
-                                        Severity.DEBUG -> Color(0xFFBDBDBD)
+                                    val cleanText = remember(item.text) {
+                                        item.text.replace(ANSI_ESCAPE_REGEX, "")
                                     }
+                                    val color = if (item.severity == Severity.DEBUG) Color(0xFFB5B5B5) else Color(0xFFECECEC)
                                     Text(
-                                        text = item.text,
+                                        text = cleanText,
                                         color = color,
+                                        fontWeight = if (item.severity >= Severity.ERROR) FontWeight.SemiBold else FontWeight.Normal,
                                         fontFamily = Naro.Mono,
                                         fontSize = 12.sp,
                                         lineHeight = 16.sp,

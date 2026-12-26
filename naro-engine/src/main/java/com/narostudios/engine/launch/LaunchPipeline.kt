@@ -379,6 +379,7 @@ class LaunchPipeline(
                 )
                 logger.i("Launch", "Starting JVM via Pojav VMLauncher (Java ${javaReady.major}, ${argv.size} args)")
                 listener.onStep(LaunchPipelineStep.MONITOR_PROCESS)
+                Thread.currentThread().priority = Thread.MAX_PRIORITY
                 val code = nb.nativeLaunchJvm(jliPath, argv.toTypedArray())
                 val reason = if (code == 0) null else "JVM exited with code $code"
                 listener.onExit(code, reason)

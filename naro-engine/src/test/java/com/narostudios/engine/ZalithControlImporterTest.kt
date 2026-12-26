@@ -99,4 +99,45 @@ class ZalithControlImporterTest {
         assertEquals(ControlAction.MultiKey(listOf(292, 66)), profile.buttons[2].action)
         assertEquals(ControlAction.ToggleKey(341), profile.buttons[3].action)
     }
+
+    @Test
+    fun parsesGenericButtonArrayDrawersAndStringKeycodes() {
+        val raw = """
+            {
+              "name": "FCL Pack",
+              "controlDataList": [
+                {
+                  "name": "Forward",
+                  "x": 0.2,
+                  "y": 0.7,
+                  "width": 52,
+                  "height": 52,
+                  "key": "W",
+                  "isSwipeable": true
+                }
+              ],
+              "mDrawerDataList": [
+                {
+                  "buttonList": [
+                    {
+                      "name": "Debug",
+                      "x": 100,
+                      "y": 20,
+                      "width": 48,
+                      "height": 32,
+                      "keycode": "KEY_F3"
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val profile = ZalithControlImporter.parse(raw, "fallback")
+        assertEquals("FCL_Pack", profile.name)
+        assertEquals(2, profile.buttons.size)
+        assertEquals(ControlAction.Key(GlfwKeycodes.KEY_W), profile.buttons[0].action)
+        assertTrue(profile.buttons[0].swipeable)
+        assertEquals(ControlAction.Key(GlfwKeycodes.KEY_F3), profile.buttons[1].action)
+    }
 }
