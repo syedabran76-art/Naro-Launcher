@@ -48,7 +48,11 @@ jobs:
           NARO_KEYSTORE_PASSWORD: ${{ secrets.NARO_KEYSTORE_PASSWORD }}
           NARO_KEY_ALIAS: ${{ secrets.NARO_KEY_ALIAS }}
           NARO_KEY_PASSWORD: ${{ secrets.NARO_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
+        run: |
+          if [ -z "$NARO_MS_CLIENT_ID" ]; then
+            echo "::warning::NARO_MS_CLIENT_ID secret is not set; Microsoft sign-in will be disabled in this release APK."
+          fi
+          ./gradlew --no-daemon assembleRelease
 
       - name: Checksums
         run: |

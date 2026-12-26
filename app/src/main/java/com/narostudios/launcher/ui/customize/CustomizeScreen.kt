@@ -266,7 +266,11 @@ private fun MicrosoftCard(vm: CustomizeViewModel) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Microsoft account", style = MaterialTheme.typography.titleMedium, color = Naro.Paper)
             if (!vm.microsoftConfigured) {
-                Banner("Not configured in this build", "Microsoft sign-in needs an Entra app registration (NARO_MS_CLIENT_ID). The whole flow is implemented; see docs/MICROSOFT_AUTH.md.", BannerTone.Warning)
+                Banner(
+                    "Microsoft sign-in unavailable in this build",
+                    "This APK was built without a Microsoft Entra Client ID (NARO_MS_CLIENT_ID). You can still play with an Offline profile, or rebuild with NARO_MS_CLIENT_ID set in GitHub Secrets / local.properties.",
+                    BannerTone.Warning,
+                )
                 return@Column
             }
             when (val s = state) {

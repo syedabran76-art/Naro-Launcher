@@ -37,7 +37,7 @@ class MicrosoftAuth(private val http: OkHttpClient, private val clientId: String
 
     private fun requireConfigured() {
         if (!isConfigured) throw NaroException.Blocked(BlockReason.NO_MS_CLIENT_ID,
-            "Microsoft sign-in is not configured in this build (no NARO_MS_CLIENT_ID).")
+            "Microsoft sign-in is unavailable because this build has no NARO_MS_CLIENT_ID configured. Use an Offline profile or rebuild with NARO_MS_CLIENT_ID.")
     }
 
     suspend fun requestDeviceCode(): DeviceCode {
