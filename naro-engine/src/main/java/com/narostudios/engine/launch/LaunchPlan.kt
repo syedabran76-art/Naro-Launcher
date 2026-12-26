@@ -19,7 +19,7 @@ data class LaunchPlan(
     val unresolvedVariables: Set<String>,
     val renderer: RendererBackend = RendererBackend.MOBILEGLUES,
     val selectedRendererId: String = renderer.id,
-    val resolutionScale: Float = 1.0f,
+    val resolutionScale: Float = 0.75f,
     val javaOverride: Int? = null,
 )
 
@@ -45,7 +45,7 @@ data class LaunchContext(
     val xuid: String = "",
     val renderer: RendererBackend = RendererBackend.MOBILEGLUES,
     val selectedRendererId: String = renderer.id,
-    val resolutionScale: Float = 1.0f,
+    val resolutionScale: Float = 0.75f,
     val javaOverride: Int? = null,
     val launcherName: String = EngineBrand.NAME,
     val launcherVersion: String = EngineBrand.VERSION,

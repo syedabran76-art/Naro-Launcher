@@ -15,7 +15,7 @@ data class LaunchPlan(
     val classpath: List<String>,
     val unresolvedVariables: Set<String>,
     val renderer: String = "mobileglues",
-    val resolutionScale: Float = 1.0f,
+    val resolutionScale: Float = 0.75f,
     val javaOverride: Int? = null,
 )
 
