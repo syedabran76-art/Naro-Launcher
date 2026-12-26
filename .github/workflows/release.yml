@@ -26,15 +26,20 @@ jobs:
       - name: Run tests
         run: ./gradlew --no-daemon testDebugUnitTest
 
-      - name: Decode keystore (if configured)
+      - name: Decode keystore (required)
         id: ks
         env:
           KEYSTORE_B64: ${{ secrets.NARO_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.NARO_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.NARO_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.NARO_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/naro.jks"
-            echo "path=$RUNNER_TEMP/naro.jks" >> "$GITHUB_OUTPUT"
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Missing release signing secrets (NARO_KEYSTORE_BASE64, NARO_KEYSTORE_PASSWORD, NARO_KEY_ALIAS, NARO_KEY_PASSWORD)."
+            exit 1
           fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/naro.jks"
+          echo "path=$RUNNER_TEMP/naro.jks" >> "$GITHUB_OUTPUT"
 
       - name: Build release APK
         env:
