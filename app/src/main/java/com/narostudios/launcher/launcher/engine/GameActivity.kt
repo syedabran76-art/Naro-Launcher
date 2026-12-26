@@ -963,6 +963,10 @@ class GameActivity : ComponentActivity() {
         val b = engine.launchPipeline.inputBridge() ?: return
         when (action) {
             is ControlAction.Key -> b.nativePushKey(action.glfwKeycode, 0, pressed)
+            is ControlAction.MultiKey -> {
+                val seq = if (pressed) action.keycodes else action.keycodes.asReversed()
+                seq.forEach { kc -> b.nativePushKey(kc, 0, pressed) }
+            }
             is ControlAction.MouseButton -> b.nativePushMouseButton(action.button, pressed)
             is ControlAction.Scroll -> if (pressed) b.nativePushScroll(0f, action.yDelta)
             is ControlAction.ToggleKey -> if (pressed) {
