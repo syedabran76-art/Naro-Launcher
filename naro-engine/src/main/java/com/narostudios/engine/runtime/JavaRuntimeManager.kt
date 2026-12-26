@@ -464,16 +464,11 @@ class JavaRuntimeManager(
         if (javaMajor >= 17) {
             add("-XX:+UseG1GC")
             add("-XX:+ParallelRefProcEnabled")
-            add("-XX:+UseStringDeduplication")
             add("-XX:MaxGCPauseMillis=35")
             add("-XX:+UnlockExperimentalVMOptions")
-            add("-XX:G1NewSizePercent=25")
-            add("-XX:G1MaxNewSizePercent=50")
-            add("-XX:G1HeapRegionSize=16M")
             add("-XX:G1ReservePercent=15")
             add("-XX:G1HeapWastePercent=5")
             add("-XX:G1MixedGCCountTarget=4")
-            add("-XX:InitiatingHeapOccupancyPercent=15")
             add("-XX:ReservedCodeCacheSize=256m")
         } else {
             add("-XX:+UseSerialGC")
