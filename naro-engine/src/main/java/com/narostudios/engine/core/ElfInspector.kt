@@ -2,6 +2,7 @@ package com.narostudios.engine.core
 
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Verifies ELF binary headers on disk so desktop x86/x86_64 or 32-bit libraries
@@ -15,6 +16,10 @@ object ElfInspector {
     private const val EM_386 = 3
     private const val EM_ARM = 40
 
+    private data class CacheKey(val path: String, val length: Long, val mtime: Long)
+    private val cache = ConcurrentHashMap<CacheKey, ElfInfo>()
+    private val NOT_ELF = ElfInfo(isElf = false, is64Bit = false, machine = -1, archName = "not-elf")
+
     data class ElfInfo(
         val isElf: Boolean,
         val is64Bit: Boolean,
@@ -25,15 +30,18 @@ object ElfInspector {
     }
 
     fun inspect(file: File): ElfInfo {
-        if (!file.isFile || file.length() < 20) {
-            return ElfInfo(isElf = false, is64Bit = false, machine = -1, archName = "not-elf")
-        }
+        if (!file.isFile) return NOT_ELF
+        val len = file.length()
+        if (len < 20) return NOT_ELF
+        val key = CacheKey(file.absolutePath, len, file.lastModified())
+        cache[key]?.let { return it }
+
         val hdr = ByteArray(20)
         RandomAccessFile(file, "r").use { raf ->
             raf.readFully(hdr)
         }
         if (hdr[0] != 0x7F.toByte() || hdr[1] != 'E'.code.toByte() || hdr[2] != 'L'.code.toByte() || hdr[3] != 'F'.code.toByte()) {
-            return ElfInfo(isElf = false, is64Bit = false, machine = -1, archName = "not-elf")
+            return NOT_ELF
         }
         val elfClass = hdr[4].toInt() and 0xFF
         val dataEnc = hdr[5].toInt() and 0xFF
@@ -49,6 +57,9 @@ object ElfInspector {
             EM_386 -> "x86"
             else -> "machine-$machine"
         }
-        return ElfInfo(isElf = true, is64Bit = elfClass == ELF_CLASS_64, machine = machine, archName = arch)
+        return ElfInfo(isElf = true, is64Bit = elfClass == ELF_CLASS_64, machine = machine, archName = arch).also {
+            if (cache.size > 256) cache.clear()
+            cache[key] = it
+        }
     }
 }

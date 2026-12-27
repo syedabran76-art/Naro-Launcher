@@ -25,8 +25,8 @@ android {
         applicationId = "com.narostudios.launcher"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         // NARO ENGINE targets Android arm64-v8a runtimes and graphics libraries.
         ndk { abiFilters += listOf("arm64-v8a") }
         val msClientId = secret("NARO_MS_CLIENT_ID").trim().replace("\"", "").replace("\\", "")

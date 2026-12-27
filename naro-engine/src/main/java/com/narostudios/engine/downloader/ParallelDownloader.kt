@@ -116,7 +116,7 @@ class ParallelDownloader(
             withContext(Dispatchers.IO) {
                 body.byteStream().use { input ->
                     FileOutputStream(part, append).use { out ->
-                        val buf = ByteArray(32 * 1024)
+                        val buf = ByteArray(64 * 1024)
                         while (true) {
                             currentCoroutineContext().ensureActive()
                             val n = input.read(buf)
