@@ -38,7 +38,7 @@ jobs:
             echo "::error::Missing release signing secrets (NARO_KEYSTORE_BASE64, NARO_KEYSTORE_PASSWORD, NARO_KEY_ALIAS, NARO_KEY_PASSWORD)."
             exit 1
           fi
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/naro.jks"
+          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/naro.jks"
           echo "path=$RUNNER_TEMP/naro.jks" >> "$GITHUB_OUTPUT"
 
       - name: Build release APK
