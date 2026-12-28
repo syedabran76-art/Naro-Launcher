@@ -1,8 +1,8 @@
 package com.narostudios.engine.core
 
 import java.io.File
-import java.io.RandomAccessFile
-import java.util.concurrent.ConcurrentHashMap
+import java.io.FileInputStream
+import java.util.Collections
 
 /**
  * Verifies ELF binary headers on disk so desktop x86/x86_64 or 32-bit libraries
@@ -15,9 +15,15 @@ object ElfInspector {
     private const val EM_X86_64 = 62
     private const val EM_386 = 3
     private const val EM_ARM = 40
+    private const val MAX_CACHE_ENTRIES = 512
 
     private data class CacheKey(val path: String, val length: Long, val mtime: Long)
-    private val cache = ConcurrentHashMap<CacheKey, ElfInfo>()
+    private val cache: MutableMap<CacheKey, ElfInfo> = Collections.synchronizedMap(
+        object : LinkedHashMap<CacheKey, ElfInfo>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CacheKey, ElfInfo>): Boolean =
+                size > MAX_CACHE_ENTRIES
+        }
+    )
     private val NOT_ELF = ElfInfo(isElf = false, is64Bit = false, machine = -1, archName = "not-elf")
 
     data class ElfInfo(
@@ -37,8 +43,13 @@ object ElfInspector {
         cache[key]?.let { return it }
 
         val hdr = ByteArray(20)
-        RandomAccessFile(file, "r").use { raf ->
-            raf.readFully(hdr)
+        FileInputStream(file).use { fis ->
+            var off = 0
+            while (off < 20) {
+                val n = fis.read(hdr, off, 20 - off)
+                if (n <= 0) return NOT_ELF
+                off += n
+            }
         }
         if (hdr[0] != 0x7F.toByte() || hdr[1] != 'E'.code.toByte() || hdr[2] != 'L'.code.toByte() || hdr[3] != 'F'.code.toByte()) {
             return NOT_ELF
@@ -58,7 +69,6 @@ object ElfInspector {
             else -> "machine-$machine"
         }
         return ElfInfo(isElf = true, is64Bit = elfClass == ELF_CLASS_64, machine = machine, archName = arch).also {
-            if (cache.size > 256) cache.clear()
             cache[key] = it
         }
     }
