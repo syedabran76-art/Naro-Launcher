@@ -51,11 +51,15 @@ class ParallelDownloader(
         expectedSize: Long = -1L,
         onBytes: (Long) -> Unit = {},
     ) {
-        if (dest.isFile && (checksum.hasAny() && checksum.matches(dest))) {
-            onBytes(dest.length())
-            return
+        val alreadyValid = withContext(Dispatchers.IO) {
+            when {
+                !dest.isFile -> false
+                checksum.hasAny() -> checksum.matches(dest)
+                expectedSize > 0 -> dest.length() == expectedSize
+                else -> false
+            }
         }
-        if (dest.isFile && !checksum.hasAny() && expectedSize > 0 && dest.length() == expectedSize) {
+        if (alreadyValid) {
             onBytes(dest.length())
             return
         }
@@ -114,9 +118,9 @@ class ParallelDownloader(
 
             val body = resp.body ?: throw IOException("Empty body for $url")
             withContext(Dispatchers.IO) {
+                val buf = STREAM_BUF.get()!!
                 body.byteStream().use { input ->
                     FileOutputStream(part, append).use { out ->
-                        val buf = ByteArray(64 * 1024)
                         while (true) {
                             currentCoroutineContext().ensureActive()
                             val n = input.read(buf)
@@ -157,4 +161,8 @@ class ParallelDownloader(
                 }
             })
         }
+
+    companion object {
+        private val STREAM_BUF = ThreadLocal.withInitial { ByteArray(64 * 1024) }
+    }
 }

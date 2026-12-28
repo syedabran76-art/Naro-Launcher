@@ -19,10 +19,12 @@ object Hashing {
     fun bytes(data: ByteArray, algorithm: String): String =
         hex(MessageDigest.getInstance(algorithm).digest(data))
 
+    private val IO_BUF = ThreadLocal.withInitial { ByteArray(64 * 1024) }
+
     fun file(file: File, algorithm: String): String {
         val md = MessageDigest.getInstance(algorithm)
+        val buf = IO_BUF.get()!!
         file.inputStream().buffered().use { input ->
-            val buf = ByteArray(64 * 1024)
             while (true) {
                 val n = input.read(buf)
                 if (n < 0) break

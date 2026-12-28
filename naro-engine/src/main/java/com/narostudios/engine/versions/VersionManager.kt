@@ -12,14 +12,15 @@ import com.narostudios.engine.storage.EnginePaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 enum class ModLoader(val id: String, val displayName: String, val metaBaseUrl: String?) {
@@ -138,17 +139,30 @@ class VersionManager(
         )
     }
 
-    fun loadLocal(versionId: String): VersionJson {
+    private data class CachedJson(val mtime: Long, val len: Long, val rawJson: VersionJson)
+    private val jsonCache = ConcurrentHashMap<String, CachedJson>()
+
+    private fun readRawVersionJson(versionId: String): VersionJson {
         val file = paths.versionJson(versionId)
         if (!file.isFile) throw EngineException.Unsupported("Version metadata missing for $versionId")
-        val json = EngineJson.decodeFromString(VersionJson.serializer(), file.readText())
+        val mtime = file.lastModified()
+        val len = file.length()
+        jsonCache[versionId]?.let { cached ->
+            if (cached.mtime == mtime && cached.len == len) return cached.rawJson
+        }
+        val parsed = EngineJson.decodeFromString(VersionJson.serializer(), file.readText())
+        jsonCache[versionId] = CachedJson(mtime, len, parsed)
+        return parsed
+    }
+
+    fun loadLocal(versionId: String): VersionJson {
+        val json = readRawVersionJson(versionId)
         val parentId = json.inheritsFrom ?: return json
         return VersionMerger.merge(loadLocal(parentId), json)
     }
 
     fun baseOf(versionId: String): String {
-        val file = paths.versionJson(versionId)
-        val json = EngineJson.decodeFromString(VersionJson.serializer(), file.readText())
+        val json = readRawVersionJson(versionId)
         return json.inheritsFrom?.let { baseOf(it) } ?: versionId
     }
 
@@ -156,7 +170,15 @@ class VersionManager(
         val f = paths.versionJson(id)
         f.parentFile?.mkdirs()
         f.writeText(raw)
+        jsonCache.remove(id)
     }
+
+    private data class DownloadTask(
+        val url: String,
+        val dest: File,
+        val sha1: String?,
+        val size: Long,
+    )
 
     private suspend fun installResolvedFiles(
         version: VersionJson,
@@ -171,7 +193,6 @@ class VersionManager(
         val uniqueAssets = index.objects.values.distinctBy { it.hash }
         val totalBytes = (clientDl?.size ?: 0L) + libs.sumOf { it.size } + uniqueAssets.sumOf { it.size }
         val doneBytes = AtomicLong(0L)
-        val sem = Semaphore(concurrency)
         val startedAt = System.currentTimeMillis()
 
         suspend fun report(stage: String) {
@@ -181,58 +202,44 @@ class VersionManager(
         }
 
         report("Downloading Minecraft files")
+        val tasks = ArrayList<DownloadTask>(1 + libs.size + uniqueAssets.size)
+        if (clientDl != null) {
+            tasks += DownloadTask(clientDl.url, paths.versionJar(jarOwner), clientDl.sha1, clientDl.size)
+        }
+        for (lib in libs) {
+            tasks += DownloadTask(lib.url, SafePath.resolve(paths.librariesDir, lib.path), lib.sha1, lib.size)
+        }
+        for (obj in uniqueAssets) {
+            tasks += DownloadTask(assets.objectUrl(obj.hash), assets.objectFile(obj.hash), obj.hash, obj.size)
+        }
+
         coroutineScope {
-            val jobs = mutableListOf<kotlinx.coroutines.Deferred<Unit>>()
-            if (clientDl != null) {
-                jobs += async {
-                    sem.withPermit {
+            val channel = Channel<DownloadTask>(Channel.UNLIMITED)
+            for (t in tasks) channel.trySend(t)
+            channel.close()
+
+            val workerCount = concurrency.coerceIn(1, tasks.size.coerceAtLeast(1))
+            val workers = List(workerCount) {
+                async {
+                    for (task in channel) {
                         downloader.download(
-                            url = clientDl.url,
-                            dest = paths.versionJar(jarOwner),
-                            checksum = ChecksumSpec(sha1 = clientDl.sha1),
-                            expectedSize = clientDl.size,
+                            url = task.url,
+                            dest = task.dest,
+                            checksum = ChecksumSpec(sha1 = task.sha1),
+                            expectedSize = task.size,
                             onBytes = { doneBytes.addAndGet(it) },
                         )
                     }
                 }
             }
-            for (lib in libs) {
-                jobs += async {
-                    sem.withPermit {
-                        val dest = SafePath.resolve(paths.librariesDir, lib.path)
-                        downloader.download(
-                            url = lib.url,
-                            dest = dest,
-                            checksum = ChecksumSpec(sha1 = lib.sha1),
-                            expectedSize = lib.size,
-                            onBytes = { doneBytes.addAndGet(it) },
-                        )
-                    }
-                }
-            }
-            for (obj in uniqueAssets) {
-                jobs += async {
-                    sem.withPermit {
-                        val url = assets.objectUrl(obj.hash)
-                        val dest = assets.objectFile(obj.hash)
-                        downloader.download(
-                            url = url,
-                            dest = dest,
-                            checksum = ChecksumSpec(sha1 = obj.hash),
-                            expectedSize = obj.size,
-                            onBytes = { doneBytes.addAndGet(it) },
-                        )
-                    }
-                }
-            }
-            val ticker = async {
+            val ticker = launch {
                 while (true) {
                     delay(250)
                     report("Downloading Minecraft files")
                 }
             }
             try {
-                jobs.awaitAll()
+                workers.awaitAll()
             } finally {
                 ticker.cancel()
             }
