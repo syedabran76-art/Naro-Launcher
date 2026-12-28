@@ -243,31 +243,34 @@ class NativeLibraryManager(
                 emptyList()
             }
             val lwjglJarNames = lwjglJars.map { it.name }.toSet()
-            val missingLwjglJars = LwjglCatalog.requiredMc121Jars.filter { it !in lwjglJarNames }
-
             val lwjglNatives = mutableListOf<File>()
+            val rejected = mutableListOf<String>()
             val seenNames = mutableSetOf<String>()
+            val userNativesCanon = userNatives.absolutePath
             for (dir in searchDirs) {
                 if (!dir.isDirectory) continue
+                val isUserDir = dir.absolutePath == userNativesCanon
                 dir.listFiles()?.forEach { f ->
+                    if (!f.isFile || !f.name.endsWith(".so")) return@forEach
                     val isRequiredNative = f.name.startsWith("liblwjgl") || f.name == "libfreetype.so"
-                    if (f.isFile && isRequiredNative && f.name.endsWith(".so") && seenNames.add(f.name)) {
-                        if (ElfInspector.inspect(f).isAndroidArm64) {
+                    if (isRequiredNative && seenNames.add(f.name)) {
+                        val info = ElfInspector.inspect(f)
+                        if (info.isAndroidArm64) {
                             lwjglNatives += f
+                        } else if (isUserDir) {
+                            rejected += "${f.name} (${info.archName})"
+                        }
+                    } else if (isUserDir) {
+                        val info = ElfInspector.inspect(f)
+                        if (!info.isAndroidArm64) {
+                            rejected += "${f.name} (${info.archName})"
                         }
                     }
                 }
             }
             val lwjglNativeNames = lwjglNatives.map { it.name }.toSet()
+            val missingLwjglJars = LwjglCatalog.requiredMc121Jars.filter { it !in lwjglJarNames }
             val missingLwjglNatives = LwjglCatalog.requiredMc121Natives.filter { it !in lwjglNativeNames }
-
-            val rejected = mutableListOf<String>()
-            userNatives.listFiles()?.filter { it.isFile && it.name.endsWith(".so") }?.forEach { f ->
-                val info = ElfInspector.inspect(f)
-                if (!info.isAndroidArm64) {
-                    rejected += "${f.name} (${info.archName})"
-                }
-            }
 
             return NativeAuditReport(
                 engineBridgePresent = missingBridgeLibs.isEmpty(),

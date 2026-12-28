@@ -592,8 +592,25 @@ class JavaRuntimeManager(
         private const val MAX_ARCHIVE_ENTRIES = 10_000
         private const val MAX_ARCHIVE_BYTES = 1_024L * 1024L * 1024L // 1 GiB safety cap
 
-        fun findLib(home: File, name: String): File? =
-            home.walkTopDown().firstOrNull { it.isFile && it.name == name }
+        private val STANDARD_LIB_DIRS = arrayOf(
+            "lib",
+            "lib/server",
+            "lib/jli",
+            "lib/aarch64",
+            "lib/aarch64/server",
+            "lib/aarch64/jli",
+            "jre/lib/aarch64",
+            "jre/lib/aarch64/server",
+            "jre/lib/aarch64/jli",
+        )
+
+        fun findLib(home: File, name: String): File? {
+            for (rel in STANDARD_LIB_DIRS) {
+                val candidate = File(home, "$rel/$name")
+                if (candidate.isFile) return candidate
+            }
+            return home.walkTopDown().firstOrNull { it.isFile && it.name == name }
+        }
 
         fun detectJavaVersion(home: File): String? {
             val rel = File(home, "release")
