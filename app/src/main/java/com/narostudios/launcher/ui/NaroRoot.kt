@@ -54,9 +54,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -128,9 +129,9 @@ fun NaroRoot(container: AppContainer, request: MainRequest? = null, onRequestCon
         var tasksExpanded by rememberSaveable { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
 
-        val downloads by container.db.downloads().observeAll().collectAsState(initial = emptyList())
-        val settings by container.settings.settings.collectAsState(initial = com.narostudios.launcher.data.settings.AppSettings())
-        val accounts by container.accounts.accounts.collectAsState(initial = emptyList())
+        val downloads by container.db.downloads().observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
+        val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = com.narostudios.launcher.data.settings.AppSettings())
+        val accounts by container.accounts.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
         val activeAccount = accounts.firstOrNull { it.uuid == settings.selectedAccountUuid } ?: accounts.firstOrNull()
         val activeDownloads = downloads.filter { it.state == DownloadState.RUNNING || it.state == DownloadState.QUEUED || it.state == DownloadState.FAILED }
         val taskRunning = downloads.any { it.state == DownloadState.RUNNING || it.state == DownloadState.QUEUED }
@@ -320,87 +321,113 @@ private fun ZalithTopBar(
     )
 
     Surface(
-        modifier = Modifier.fillMaxWidth().height(48.dp),
+        modifier = Modifier.fillMaxWidth().height(54.dp),
         color = Naro.Panel,
-        border = BorderStroke(0.5.dp, Naro.Line.copy(alpha = 0.5f)),
+        border = BorderStroke(0.75.dp, Naro.Line),
     ) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (!inHome) {
-                ScalingIconButton(onClick = onBack, size = 34.dp, containerColor = Naro.PanelHigh) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Naro.Paper, modifier = Modifier.size(18.dp))
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            val isWide = maxWidth >= 560.dp
+            var menuOpen by remember { mutableStateOf(false) }
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!inHome) {
+                    ScalingIconButton(onClick = onBack, size = 40.dp, containerColor = Naro.PanelHigh, contentColor = Naro.Paper) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Naro.Paper, modifier = Modifier.size(20.dp))
+                    }
+                    ScalingIconButton(onClick = onHome, size = 40.dp, containerColor = Naro.EmberContainer, contentColor = Naro.Ember) {
+                        Icon(Icons.Rounded.Home, contentDescription = "Home", tint = Naro.Ember, modifier = Modifier.size(20.dp))
+                    }
+                } else {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(com.narostudios.launcher.R.drawable.naro_logo),
+                        contentDescription = "NARO Logo",
+                        modifier = Modifier.size(34.dp).clip(Naro.CutSmall),
+                    )
                 }
-                ScalingIconButton(onClick = onHome, size = 34.dp, containerColor = Naro.PanelHigh) {
-                    Icon(Icons.Rounded.Home, contentDescription = "Home", tint = Naro.Ember, modifier = Modifier.size(18.dp))
-                }
-            } else {
-                androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(com.narostudios.launcher.R.drawable.naro_logo),
-                    contentDescription = "NARO Logo",
-                    modifier = Modifier.size(30.dp).clip(Naro.CutSmall),
-                )
-            }
 
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Naro.Paper,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (inHome) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = "${accountName ?: "No profile"} · v${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Naro.PaperDim,
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Naro.Paper,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-            }
-
-            // Task drawer button (Zalith style)
-            ScalingIconButton(
-                onClick = onToggleTasks,
-                size = 34.dp,
-                containerColor = if (activeTaskCount > 0) Naro.EmberContainer else Naro.PanelHigh,
-            ) {
-                if (taskRunning) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Naro.Ember)
-                } else {
-                    Icon(
-                        Icons.Rounded.Download,
-                        contentDescription = "Tasks",
-                        tint = if (activeTaskCount > 0) Naro.Ember else Naro.PaperDim,
-                        modifier = Modifier.size(17.dp),
-                    )
-                }
-            }
-
-            // Quick navigation icons across top right (Zalith Launcher 2 TopBar)
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                quickNav.forEach { d ->
-                    val selected = d == currentDest
-                    ScalingIconButton(
-                        onClick = { onSelectDest(d) },
-                        size = 34.dp,
-                        containerColor = if (selected) Naro.EmberContainer else Color.Transparent,
-                    ) {
-                        Icon(
-                            imageVector = d.icon,
-                            contentDescription = d.label,
-                            tint = if (selected) Naro.Ember else Naro.PaperDim,
-                            modifier = Modifier.size(18.dp),
+                    if (inHome) {
+                        Text(
+                            text = "${accountName ?: "No profile"} · v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Naro.PaperDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                }
+
+                ScalingIconButton(
+                    onClick = onToggleTasks,
+                    size = 40.dp,
+                    containerColor = if (activeTaskCount > 0) Naro.EmberContainer else Naro.PanelHigh,
+                    contentColor = if (activeTaskCount > 0) Naro.Ember else Naro.PaperDim,
+                ) {
+                    if (taskRunning) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Naro.Ember)
+                    } else {
+                        Icon(
+                            Icons.Rounded.Download,
+                            contentDescription = "Tasks",
+                            tint = if (activeTaskCount > 0) Naro.Ember else Naro.PaperDim,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+
+                if (isWide) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        quickNav.forEach { d ->
+                            val selected = d == currentDest
+                            ScalingIconButton(
+                                onClick = { onSelectDest(d) },
+                                size = 40.dp,
+                                containerColor = if (selected) Naro.EmberContainer else Color.Transparent,
+                                contentColor = if (selected) Naro.Ember else Naro.PaperDim,
+                            ) {
+                                Icon(
+                                    imageVector = d.icon,
+                                    contentDescription = d.label,
+                                    tint = if (selected) Naro.Ember else Naro.PaperDim,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Box {
+                        ScalingIconButton(
+                            onClick = { menuOpen = true },
+                            size = 40.dp,
+                            containerColor = Naro.PanelHigh,
+                            contentColor = Naro.Paper,
+                        ) {
+                            Icon(Icons.Rounded.Tune, contentDescription = "Navigation Menu", tint = Naro.Ember, modifier = Modifier.size(20.dp))
+                        }
+                        androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            quickNav.forEach { d ->
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(d.label, color = if (d == currentDest) Naro.Ember else Naro.Paper) },
+                                    leadingIcon = { Icon(d.icon, null, tint = if (d == currentDest) Naro.Ember else Naro.PaperDim) },
+                                    onClick = { menuOpen = false; onSelectDest(d) },
+                                )
+                            }
+                        }
                     }
                 }
             }

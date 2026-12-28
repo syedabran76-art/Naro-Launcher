@@ -162,22 +162,22 @@ fun LaunchConsoleOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xB8000000))
+                .background(Color(0xD90B1120))
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
             Column(Modifier.fillMaxSize()) {
-                // Zalith-style top bar: "Log Output:" | AUTO-SCROLL | OUTPUT | COPY | X
+                // Pro terminal top bar: "Log Output:" | AUTO-SCROLL | OUTPUT | COPY | X
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xE03A3A3A))
+                        .background(Color(0xF0151E32))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         text = "Log Output:  $currentStageLabel",
-                        color = Color(0xFFEAEAEA),
+                        color = Color(0xFFF1F5F9),
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -200,19 +200,19 @@ fun LaunchConsoleOverlay(
                             onCopyLogs(lines.joinToString("\n") { it.text })
                         },
                     )
-                    IconButton(onClick = onToggleMinimize, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = onToggleMinimize, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Rounded.Close, contentDescription = "Close Log Output", tint = Color.White)
                     }
                 }
 
-                // Live streaming console output
+                // Live streaming console output (monochrome)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (outputEnabled) {
                         if (lines.isEmpty()) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(
                                     "Waiting for JVM & Minecraft output…",
-                                    color = Color(0xFFB0B0B0),
+                                    color = Color(0xFF94A3B8),
                                     fontFamily = Naro.Mono,
                                     fontSize = 12.sp,
                                 )
@@ -220,14 +220,14 @@ fun LaunchConsoleOverlay(
                         } else {
                             LazyColumn(
                                 state = listState,
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 itemsIndexed(lines, key = { _, item -> item.id }) { _, item ->
                                     val cleanText = remember(item.text) {
                                         item.text.replace(ANSI_ESCAPE_REGEX, "")
                                     }
-                                    val color = if (item.severity == Severity.DEBUG) Color(0xFFB5B5B5) else Color(0xFFECECEC)
+                                    val color = if (item.severity == Severity.DEBUG) Color(0xFF94A3B8) else Color(0xFFF1F5F9)
                                     Text(
                                         text = cleanText,
                                         color = color,
@@ -246,7 +246,7 @@ fun LaunchConsoleOverlay(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xE0252525))
+                            .background(Color(0xF0151E32))
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     ) {
@@ -271,8 +271,8 @@ private fun ZalithLogToggleButton(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(2.dp),
-        color = Color(0xFF4F4F4F),
+        shape = RoundedCornerShape(6.dp),
+        color = Color(0xFF26334D),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
@@ -280,13 +280,13 @@ private fun ZalithLogToggleButton(
                 color = Color.White,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
             )
             Box(
                 Modifier
                     .height(2.dp)
                     .width(76.dp)
-                    .background(if (active) Color(0xFF4DD0E1) else Color.Transparent),
+                    .background(if (active) Color(0xFF3B82F6) else Color.Transparent),
             )
         }
     }

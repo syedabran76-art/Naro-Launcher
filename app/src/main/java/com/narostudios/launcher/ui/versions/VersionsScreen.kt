@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.narostudios.launcher.AppContainer
 import com.narostudios.launcher.data.db.DownloadEntity
@@ -180,17 +181,17 @@ private enum class VersionSection { INSTALLED, DOWNLOAD }
 @Composable
 fun VersionsScreen(container: AppContainer) {
     val vm = naroViewModel(container) { VersionsViewModel(it) }
-    val manifest by vm.manifest.collectAsState()
-    val filter by vm.filter.collectAsState()
-    val query by vm.query.collectAsState()
-    val installed by vm.installed.collectAsState()
-    val downloads by vm.downloads.collectAsState()
-    val loaderUi by vm.loaderUi.collectAsState()
-    val message by vm.message.collectAsState()
-    val validation by vm.validation.collectAsState()
-    val usage by vm.usage.collectAsState()
-    val busy by vm.busy.collectAsState()
-    val confirmRemove by vm.confirmRemove.collectAsState()
+    val manifest by vm.manifest.collectAsStateWithLifecycle()
+    val filter by vm.filter.collectAsStateWithLifecycle()
+    val query by vm.query.collectAsStateWithLifecycle()
+    val installed by vm.installed.collectAsStateWithLifecycle()
+    val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val loaderUi by vm.loaderUi.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+    val validation by vm.validation.collectAsStateWithLifecycle()
+    val usage by vm.usage.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val confirmRemove by vm.confirmRemove.collectAsStateWithLifecycle()
     val dlById = downloads.associateBy { it.id }
     val installedIds = installed.map { it.id }.toSet()
     var section by rememberSaveable { mutableStateOf(VersionSection.INSTALLED) }

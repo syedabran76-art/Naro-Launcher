@@ -4,7 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -14,54 +14,56 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * NARO Material Design 3 neutral black & white palette aligned with Zalith Launcher.
+ * NARO Material Design 3 White & Blue visual identity.
+ * High-contrast slate typography on crisp white/ice-blue layered surfaces with cobalt-blue primary accents.
  */
 object Naro {
-    val Ink = Color(0xFF121212)
-    val Panel = Color(0xFF1E1E1E)
-    val PanelHigh = Color(0xFF282828)
-    val PanelHighest = Color(0xFF333333)
-    val Line = Color(0xFF383838)
-    val Paper = Color(0xFFF5F5F5)
-    val PaperDim = Color(0xFFA8A8A8)
-    val Ember = Color(0xFFFFFFFF)
-    val EmberContainer = Color(0xFF2E2E2E)
-    val EmberDeep = Color(0xFF3A3A3A)
-    val Lichen = Color(0xFF6DD49A)
-    val Amber = Color(0xFFF0BE4D)
-    val Rust = Color(0xFFFF7262)
+    val Ink = Color(0xFFF4F7FB)
+    val Panel = Color(0xFFFFFFFF)
+    val PanelHigh = Color(0xFFEBF1FA)
+    val PanelHighest = Color(0xFFDCE6F4)
+    val Line = Color(0xFFD4E0EF)
+    val Paper = Color(0xFF0F172A)
+    val PaperDim = Color(0xFF475569)
+    val Ember = Color(0xFF1D5FD6)
+    val EmberContainer = Color(0xFFDCE8FD)
+    val EmberDeep = Color(0xFF1853C0)
+    val Lichen = Color(0xFF0F8A56)
+    val Amber = Color(0xFFB45309)
+    val Rust = Color(0xFFC81E1E)
 
     val Cut = RoundedCornerShape(20.dp)
-    val CutSmall = RoundedCornerShape(14.dp)
+    val CutSmall = RoundedCornerShape(12.dp)
     val Pill = RoundedCornerShape(999.dp)
     val Mono = FontFamily.Monospace
 }
 
-private val scheme = darkColorScheme(
+private val scheme = lightColorScheme(
     primary = Naro.Ember,
-    onPrimary = Color(0xFF121212),
-    primaryContainer = Naro.EmberDeep,
-    onPrimaryContainer = Color(0xFFFFFFFF),
-    secondary = Color(0xFFE0E0E0),
-    onSecondary = Color(0xFF121212),
-    secondaryContainer = Naro.EmberContainer,
-    onSecondaryContainer = Color(0xFFF5F5F5),
+    onPrimary = Color.White,
+    primaryContainer = Naro.EmberContainer,
+    onPrimaryContainer = Color(0xFF0A2A66),
+    secondary = Color(0xFF3B66B0),
+    onSecondary = Color.White,
+    secondaryContainer = Naro.PanelHigh,
+    onSecondaryContainer = Naro.Paper,
     tertiary = Naro.Lichen,
-    onTertiary = Color(0xFF062917),
+    onTertiary = Color.White,
     background = Naro.Ink,
     onBackground = Naro.Paper,
     surface = Naro.Panel,
     onSurface = Naro.Paper,
     surfaceVariant = Naro.PanelHigh,
     onSurfaceVariant = Naro.PaperDim,
-    surfaceContainerLow = Color(0xFF171717),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF8FAFE),
     surfaceContainer = Naro.Panel,
     surfaceContainerHigh = Naro.PanelHigh,
     surfaceContainerHighest = Naro.PanelHighest,
     outline = Naro.Line,
-    outlineVariant = Color(0xFF2A2A2A),
+    outlineVariant = Color(0xFFE2EBF6),
     error = Naro.Rust,
-    onError = Color(0xFF3C0804),
+    onError = Color.White,
 )
 
 private val type = Typography(
@@ -71,8 +73,9 @@ private val type = Typography(
     titleSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp),
     bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
     bodyMedium = TextStyle(fontSize = 13.sp, lineHeight = 19.sp),
-    labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.2.sp),
-    labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.3.sp),
+    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
+    labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.15.sp),
+    labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.25.sp),
 )
 
 private val shapes = Shapes(

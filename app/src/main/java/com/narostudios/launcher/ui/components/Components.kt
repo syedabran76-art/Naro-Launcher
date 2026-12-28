@@ -70,6 +70,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,7 +89,7 @@ fun Panel(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val border = if (accent != null) BorderStroke(1.25.dp, accent) else BorderStroke(0.5.dp, Naro.Line.copy(alpha = 0.45f))
+    val border = if (accent != null) BorderStroke(1.25.dp, accent) else BorderStroke(0.75.dp, Naro.Line)
     if (onClick != null) {
         Surface(
             onClick = onClick,
@@ -241,6 +243,7 @@ fun TextRailItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 44.dp)
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -250,7 +253,7 @@ fun TextRailItem(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (selected) Naro.Paper else Naro.PaperDim,
+                    color = if (selected) Naro.Ember else Naro.PaperDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -284,7 +287,7 @@ fun NaroButton(
     val (bg, fg) = when (kind) {
         ButtonKind.Primary -> Naro.EmberDeep to Color.White
         ButtonKind.Quiet -> Naro.PanelHigh to Naro.Paper
-        ButtonKind.Danger -> Naro.Rust.copy(alpha = 0.16f) to Naro.Rust
+        ButtonKind.Danger -> Naro.Rust.copy(alpha = 0.12f) to Naro.Rust
     }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -296,13 +299,16 @@ fun NaroButton(
     val alpha = if (enabled) 1f else 0.42f
     Row(
         modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 44.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .clip(Naro.CutSmall)
             .background(bg.copy(alpha = if (kind == ButtonKind.Danger) bg.alpha * alpha else alpha))
+            .then(
+                if (kind == ButtonKind.Quiet) Modifier.border(0.75.dp, Naro.Line, Naro.CutSmall) else Modifier
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -310,7 +316,7 @@ fun NaroButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -331,8 +337,8 @@ fun Tag(text: String, color: Color = Naro.PaperDim, modifier: Modifier = Modifie
         maxLines = 1,
         modifier = modifier
             .clip(Naro.Pill)
-            .background(color.copy(alpha = 0.14f))
-            .border(0.75.dp, color.copy(alpha = 0.35f), Naro.Pill)
+            .background(color.copy(alpha = 0.11f))
+            .border(0.75.dp, color.copy(alpha = 0.28f), Naro.Pill)
             .padding(horizontal = 9.dp, vertical = 3.dp),
     )
 }
@@ -343,7 +349,7 @@ fun Kicker(text: String, modifier: Modifier = Modifier) =
 
 @Composable
 fun ScreenHeader(kicker: String, title: String, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp)) {
+    Column(modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp).semantics { heading() }) {
         Kicker(kicker)
         Spacer(Modifier.height(2.dp))
         Text(title, style = MaterialTheme.typography.headlineMedium, color = Naro.Paper)
@@ -357,7 +363,7 @@ fun ProgressStrip(progress: Float?, modifier: Modifier = Modifier) {
         LinearProgressIndicator(
             modifier = modifier.fillMaxWidth().height(6.dp).clip(Naro.Pill),
             color = Naro.Ember,
-            trackColor = Naro.Line,
+            trackColor = Naro.PanelHighest,
             strokeCap = StrokeCap.Round,
         )
     } else {
@@ -365,7 +371,7 @@ fun ProgressStrip(progress: Float?, modifier: Modifier = Modifier) {
             progress = { progress.coerceIn(0f, 1f) },
             modifier = modifier.fillMaxWidth().height(6.dp).clip(Naro.Pill),
             color = Naro.Ember,
-            trackColor = Naro.Line,
+            trackColor = Naro.PanelHighest,
             strokeCap = StrokeCap.Round,
         )
     }
@@ -376,7 +382,7 @@ enum class BannerTone { Info, Warning, Error }
 @Composable
 fun Banner(title: String, body: String, tone: BannerTone = BannerTone.Info, modifier: Modifier = Modifier, action: @Composable (() -> Unit)? = null) {
     val (color, icon) = when (tone) {
-        BannerTone.Info -> Naro.Lichen to Icons.Rounded.Info
+        BannerTone.Info -> Naro.Ember to Icons.Rounded.Info
         BannerTone.Warning -> Naro.Amber to Icons.Rounded.WarningAmber
         BannerTone.Error -> Naro.Rust to Icons.Rounded.ErrorOutline
     }
@@ -384,8 +390,8 @@ fun Banner(title: String, body: String, tone: BannerTone = BannerTone.Info, modi
         modifier
             .fillMaxWidth()
             .clip(Naro.Cut)
-            .background(color.copy(alpha = 0.12f))
-            .border(0.75.dp, color.copy(alpha = 0.35f), Naro.Cut)
+            .background(color.copy(alpha = 0.08f))
+            .border(0.75.dp, color.copy(alpha = 0.3f), Naro.Cut)
             .padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -409,11 +415,17 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier, actio
 
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) =
-    Text(text, color = Naro.Ember, style = MaterialTheme.typography.labelLarge, modifier = modifier.padding(top = 6.dp))
+    Text(text, color = Naro.Ember, style = MaterialTheme.typography.labelLarge, modifier = modifier.padding(top = 6.dp).semantics { heading() })
 
 @Composable
 fun Mono(text: String, color: Color = Naro.PaperDim, modifier: Modifier = Modifier) =
-    Text(text, color = color, fontFamily = Naro.Mono, style = MaterialTheme.typography.bodySmall, modifier = modifier)
+    Text(
+        text,
+        color = color,
+        fontFamily = Naro.Mono,
+        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+        modifier = modifier,
+    )
 
 fun formatBytes(bytes: Long): String = when {
     bytes >= 1024L * 1024L * 1024L -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
@@ -516,11 +528,12 @@ fun <T> ZalithRailScaffold(
             Row(Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
-                        .width(196.dp)
+                        .width(204.dp)
                         .fillMaxHeight()
                         .padding(start = 12.dp, top = 10.dp, bottom = 12.dp, end = 6.dp)
                         .clip(Naro.Cut)
                         .background(Naro.Panel)
+                        .border(0.75.dp, Naro.Line, Naro.Cut)
                         .verticalScroll(rememberScrollState())
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -551,15 +564,17 @@ fun <T> ZalithRailScaffold(
                         val active = tab.id == selected
                         Row(
                             modifier = Modifier
+                                .heightIn(min = 40.dp)
                                 .clip(Naro.Pill)
                                 .background(if (active) Naro.EmberContainer else Naro.Panel)
+                                .border(0.75.dp, if (active) Naro.Ember else Naro.Line, Naro.Pill)
                                 .clickable(role = Role.Tab) { onSelect(tab.id) }
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(tab.icon, null, tint = if (active) Naro.Ember else Naro.PaperDim, modifier = Modifier.size(16.dp))
-                            Text(tab.label, style = MaterialTheme.typography.labelLarge, color = if (active) Naro.Paper else Naro.PaperDim)
+                            Text(tab.label, style = MaterialTheme.typography.labelLarge, color = if (active) Naro.Ember else Naro.PaperDim)
                         }
                     }
                 }

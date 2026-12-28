@@ -42,12 +42,13 @@ import com.narostudios.launcher.ui.components.NaroButton
 import com.narostudios.launcher.ui.components.SectionLabel
 import com.narostudios.launcher.ui.components.Tag
 import com.narostudios.launcher.ui.theme.Naro
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
 @Composable
 fun DownloadsScreen(container: AppContainer) {
     val scope = rememberCoroutineScope()
-    val downloads by container.db.downloads().observeAll().collectAsState(initial = emptyList())
+    val downloads by container.db.downloads().observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
 
     val active = downloads.filter { it.state == DownloadState.RUNNING || it.state == DownloadState.QUEUED }
     val failed = downloads.filter { it.state == DownloadState.FAILED }

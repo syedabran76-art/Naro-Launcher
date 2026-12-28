@@ -39,8 +39,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -169,7 +169,7 @@ fun HomeScreen(
     onOpenSession: (String) -> Unit = {},
 ) {
     val vm = naroViewModel(container) { HomeViewModel(it) }
-    val ui by vm.ui.collectAsState()
+    val ui by vm.ui.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     androidx.compose.runtime.LaunchedEffect(lifecycleOwner, ui.launch) {
         val handed = ui.launch as? LaunchState.HandedOff ?: return@LaunchedEffect
@@ -433,11 +433,19 @@ private fun QuickActionRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clip(Naro.CutSmall).clickable(onClick = onClick).padding(vertical = 6.dp, horizontal = 4.dp),
+        modifier = Modifier.fillMaxWidth().clip(Naro.CutSmall).clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = Naro.Paper, modifier = Modifier.size(22.dp))
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(Naro.CutSmall)
+                .background(Naro.EmberContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = Naro.Ember, modifier = Modifier.size(20.dp))
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = Naro.Paper)
             Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Naro.PaperDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -459,7 +467,7 @@ private fun InstanceHeroCard(
                 Text(inst.name, style = MaterialTheme.typography.titleLarge, color = Naro.Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ui.version?.let {
-                        Tag(it.baseVersion, Naro.Paper)
+                        Tag(it.baseVersion, Naro.Ember)
                         Tag(it.loader, if (it.loader == "vanilla") Naro.PaperDim else Naro.Lichen)
                         Tag("Java ${it.javaMajor}", Naro.PaperDim)
                     }
@@ -626,8 +634,8 @@ private fun ActionMenu(
                     if (ui.instances.size > 1) {
                         Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Switch version", tint = Naro.PaperDim)
                     }
-                    IconButton(onClick = onGoSettings, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Rounded.Tune, contentDescription = "Settings", tint = Naro.PaperDim, modifier = Modifier.size(18.dp))
+                    IconButton(onClick = onGoSettings, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Rounded.Tune, contentDescription = "Settings", tint = Naro.Ember, modifier = Modifier.size(20.dp))
                     }
                 }
 
@@ -681,8 +689,8 @@ private fun ActionMenu(
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 enabled = ui.launch !is LaunchState.Preparing,
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = if (canLaunch) Naro.EmberDeep else Naro.PanelHigh,
-                    contentColor = if (canLaunch) androidx.compose.ui.graphics.Color.White else Naro.Paper,
+                    containerColor = if (canLaunch) Naro.EmberDeep else Naro.EmberContainer,
+                    contentColor = if (canLaunch) androidx.compose.ui.graphics.Color.White else Naro.Ember,
                 ),
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))

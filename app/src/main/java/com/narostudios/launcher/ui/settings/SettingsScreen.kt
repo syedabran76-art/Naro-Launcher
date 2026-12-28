@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.narostudios.launcher.AppContainer
 import com.narostudios.launcher.BuildConfig
@@ -315,17 +316,17 @@ private enum class SettingsTab(val label: String, val icon: androidx.compose.ui.
 @Composable
 fun SettingsScreen(container: AppContainer, onOpenLogs: () -> Unit = {}, onOpenDiagnostics: () -> Unit = {}) {
     val vm = naroViewModel(container) { SettingsViewModel(it) }
-    val settings by vm.settings.collectAsState()
-    val inst by vm.instance.collectAsState()
-    val notice by vm.notice.collectAsState()
-    val busy by vm.runtimeBusy.collectAsState()
-    val rtProgress by vm.runtimeProgress.collectAsState()
-    val rtRevision by vm.runtimeRevision.collectAsState()
-    val renBusy by vm.rendererBusy.collectAsState()
-    val renProgress by vm.rendererProgress.collectAsState()
-    val lwjglBusy by vm.lwjglBusy.collectAsState()
-    val lwjglProg by vm.lwjglProgress.collectAsState()
-    val nativeRev by vm.nativeRevision.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val inst by vm.instance.collectAsStateWithLifecycle()
+    val notice by vm.notice.collectAsStateWithLifecycle()
+    val busy by vm.runtimeBusy.collectAsStateWithLifecycle()
+    val rtProgress by vm.runtimeProgress.collectAsStateWithLifecycle()
+    val rtRevision by vm.runtimeRevision.collectAsStateWithLifecycle()
+    val renBusy by vm.rendererBusy.collectAsStateWithLifecycle()
+    val renProgress by vm.rendererProgress.collectAsStateWithLifecycle()
+    val lwjglBusy by vm.lwjglBusy.collectAsStateWithLifecycle()
+    val lwjglProg by vm.lwjglProgress.collectAsStateWithLifecycle()
+    val nativeRev by vm.nativeRevision.collectAsStateWithLifecycle()
     val device = vm.device
     var confirmRemoveJava by remember { mutableStateOf<Int?>(null) }
     var tab by rememberSaveable { mutableStateOf(SettingsTab.GAME) }
