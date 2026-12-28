@@ -52,7 +52,9 @@ class AssetManager(
         if (!f.isFile) return listOf("Missing asset index: ${f.name}")
         val index = EngineJson.decodeFromString(AssetIndex.serializer(), f.readText())
         val problems = mutableListOf<String>()
+        val seenHashes = HashSet<String>(index.objects.size)
         for ((logicalPath, obj) in index.objects) {
+            if (!seenHashes.add(obj.hash)) continue
             val objFile = objectFile(obj.hash)
             if (!objFile.isFile) {
                 problems += "Missing asset $logicalPath (${obj.hash})"
