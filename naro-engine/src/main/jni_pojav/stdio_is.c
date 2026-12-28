@@ -8,6 +8,7 @@
 #include <string.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <time.h>
 #include <environ/environ.h>
 
 #include "stdio_is.h"
@@ -26,13 +27,24 @@ static pthread_t logger;
 static jmethodID logger_onEventLogged;
 static volatile jobject logListener = NULL;
 static int latestlog_fd = -1;
+static struct timespec g_last_sync_ts = {0, 0};
 
+static bool shouldFlushNow(const char* buf, const struct timespec* now) {
+    if (strstr(buf, "FATAL") || strstr(buf, "ERROR") || strstr(buf, "Exception")) {
+        return true;
+    }
+    return (now->tv_sec - g_last_sync_ts.tv_sec) >= 2;
+}
 
 static bool recordBuffer(char* buf, ssize_t len) {
     if(strstr(buf, "Session ID is")) return false;
     if(latestlog_fd != -1) {
         write(latestlog_fd, buf, len);
-        fdatasync(latestlog_fd);
+        struct timespec now;
+        if (clock_gettime(CLOCK_MONOTONIC, &now) == 0 && shouldFlushNow(buf, &now)) {
+            fdatasync(latestlog_fd);
+            g_last_sync_ts = now;
+        }
     }
     return true;
 }
@@ -45,7 +57,8 @@ static void *logger_thread() {
     ssize_t  rsize;
     char buf[2050];
     while((rsize = read(pfd[0], buf, sizeof(buf)-1)) > 0) {
-        bool shouldRecordString = recordBuffer(buf, rsize); //record with newline int latestlog
+        buf[rsize] = 0x00;
+        bool shouldRecordString = recordBuffer(buf, rsize); //record with newline in latestlog
         if(buf[rsize-1]=='\n') {
             rsize=rsize-1; //truncate
         }
@@ -55,6 +68,9 @@ static void *logger_thread() {
             (*env)->CallVoidMethod(env, logListener, logger_onEventLogged, writeString);
             (*env)->DeleteLocalRef(env, writeString);
         }
+    }
+    if (latestlog_fd > 0) {
+        fdatasync(latestlog_fd);
     }
     (*dvm)->DetachCurrentThread(dvm);
     return NULL;
@@ -117,6 +133,9 @@ _Noreturn void nominal_exit(int code, bool is_signal) {
         // Exit code 0 is pretty established as "eh it's fine"
         // so only open the GUI if the code is != 0
         (*env)->CallStaticVoidMethod(env, exitTrap_exitClass, exitTrap_staticMethod, exitTrap_ctx, code, is_signal);
+    }
+    if (latestlog_fd > 0) {
+        fdatasync(latestlog_fd);
     }
     // Delete the reference, not gonna need 'em later anyway
     (*env)->DeleteGlobalRef(env, exitTrap_ctx);
