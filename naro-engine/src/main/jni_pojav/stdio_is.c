@@ -49,6 +49,22 @@ static bool recordBuffer(char* buf, ssize_t len) {
     return true;
 }
 
+static void sanitizeModifiedUtf8(char* buf, ssize_t len) {
+    for (ssize_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)buf[i];
+        if (c >= 0xF0) {
+            buf[i] = '?';
+            for (int j = 1; j < 4 && (i + j) < len; j++) {
+                if (((unsigned char)buf[i + j] & 0xC0) == 0x80) {
+                    buf[i + j] = '?';
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 static void *logger_thread() {
     JNIEnv *env;
     jstring writeString;
@@ -64,6 +80,7 @@ static void *logger_thread() {
         }
         buf[rsize]=0x00;
         if(shouldRecordString && logListener != NULL) {
+            sanitizeModifiedUtf8(buf, rsize);
             writeString = (*env)->NewStringUTF(env, buf); //send to app without newline
             (*env)->CallVoidMethod(env, logListener, logger_onEventLogged, writeString);
             (*env)->DeleteLocalRef(env, writeString);

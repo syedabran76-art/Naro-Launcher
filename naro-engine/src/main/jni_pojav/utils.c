@@ -34,12 +34,15 @@ char** convert_to_char_array(JNIEnv *env, jobjectArray jstringArray) {
 }
 
 jobjectArray convert_from_char_array(JNIEnv *env, char **charArray, int num_rows) {
-	jobjectArray resultArr = (*env)->NewObjectArray(env, num_rows, (*env)->FindClass(env, "java/lang/String"), NULL);
+	jclass strClass = (*env)->FindClass(env, "java/lang/String");
+	jobjectArray resultArr = (*env)->NewObjectArray(env, num_rows, strClass, NULL);
+	(*env)->DeleteLocalRef(env, strClass);
 	jstring row;
 	
 	for (int i = 0; i < num_rows; i++) {
 		row = (jstring) (*env)->NewStringUTF(env, charArray[i]);
 		(*env)->SetObjectArrayElement(env, resultArr, i, row);
+		if (row != NULL) (*env)->DeleteLocalRef(env, row);
     }
 
 	return resultArr;
@@ -52,8 +55,11 @@ void free_char_array(JNIEnv *env, jobjectArray jstringArray, const char **charAr
 
 	for (int i = 0; i < num_rows; i++) {
 		row = (jstring) (*env)->GetObjectArrayElement(env, jstringArray, i);
-		if (row != NULL && charArray[i] != NULL) {
-			(*env)->ReleaseStringUTFChars(env, row, charArray[i]);
+		if (row != NULL) {
+			if (charArray[i] != NULL) {
+				(*env)->ReleaseStringUTFChars(env, row, charArray[i]);
+			}
+			(*env)->DeleteLocalRef(env, row);
 		}
 	}
 	free((void*)charArray);
